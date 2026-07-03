@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import List, Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import NotFoundError, ValidationError
+from app.core.exceptions import NotFoundError, ValidationError, ExternalServiceError
 
 
 def _load_retrieval_stack():
@@ -20,16 +20,25 @@ def _load_retrieval_stack():
     Imported on demand so the heavy AI/vector dependencies (chromadb,
     sentence-transformers, etc.) are not required just to start the FastAPI
     backend. They are only needed when a search endpoint is actually invoked.
+
+    Raises ExternalServiceError (503) if the optional AI stack is not
+    installed, so the endpoint returns a handled error instead of a 500.
     """
     project_root = str(Path(__file__).parent.parent.parent.parent)
     if project_root not in sys.path:
         sys.path.append(project_root)
-    from scripts.vector_db.collection_manager import CollectionManager
-    from scripts.vector_db.retriever import VectorRetriever
-    from scripts.vector_db.hybrid_retriever import HybridRetriever
-    from scripts.vector_db.query_processor import QueryProcessor
-    from scripts.embeddings.provider_factory import ProviderFactory
-    from scripts.utils.config_loader import load_yaml_config
+    try:
+        from scripts.vector_db.collection_manager import CollectionManager
+        from scripts.vector_db.retriever import VectorRetriever
+        from scripts.vector_db.hybrid_retriever import HybridRetriever
+        from scripts.vector_db.query_processor import QueryProcessor
+        from scripts.embeddings.provider_factory import ProviderFactory
+        from scripts.utils.config_loader import load_yaml_config
+    except ImportError as e:
+        raise ExternalServiceError(
+            "Knowledge search is unavailable: required AI dependencies are not installed",
+            details={"reason": str(e)}
+        )
     return (
         CollectionManager, VectorRetriever, HybridRetriever,
         QueryProcessor, ProviderFactory, load_yaml_config
@@ -58,44 +67,55 @@ class SearchService:
         """Initialize retrieval components lazily."""
         if self._initialized:
             return
-        (
-            CollectionManager, VectorRetriever, HybridRetriever,
-            QueryProcessor, ProviderFactory, load_yaml_config
-        ) = _load_retrieval_stack()
+        try:
+            (
+                CollectionManager, VectorRetriever, HybridRetriever,
+                QueryProcessor, ProviderFactory, load_yaml_config
+            ) = _load_retrieval_stack()
 
-        # Load configs
-        retrieval_config = load_yaml_config(Path("config/retrieval.yaml"))
-        embedding_config = load_yaml_config(Path("config/embedding.yaml"))
+            # Load configs (anchored to repo root, not the backend CWD)
+            config_dir = Path(__file__).resolve().parents[3] / "config"
+            retrieval_config = load_yaml_config(config_dir / "retrieval.yaml")
+            embedding_config = load_yaml_config(config_dir / "embedding.yaml")
 
-        # Initialize collection manager
-        self.collection_manager = CollectionManager(retrieval_config)
-        self.collection_manager.get_or_create_collection()
+            # Initialize collection manager
+            self.collection_manager = CollectionManager(retrieval_config)
+            self.collection_manager.get_or_create_collection()
 
-        # Initialize query processor
-        self.query_processor = QueryProcessor(retrieval_config)
+            # Initialize query processor
+            self.query_processor = QueryProcessor(retrieval_config)
 
-        # Initialize embedder
-        provider_config = embedding_config.get('provider', {})
-        active_provider = provider_config.get('active', 'sentence-transformers')
-        provider_settings = provider_config.get(active_provider, {})
+            # Initialize embedder
+            provider_config = embedding_config.get('provider', {})
+            active_provider = provider_config.get('active', 'sentence-transformers')
+            provider_settings = provider_config.get(active_provider, {})
 
-        self.embedder = ProviderFactory.create_embedder(
-            active_provider,
-            provider_settings
-        )
-        self.embedder.initialize()
+            self.embedder = ProviderFactory.create_embedder(
+                active_provider,
+                provider_settings
+            )
+            self.embedder.initialize()
 
-        # Initialize retrievers
-        self.vector_retriever = VectorRetriever(
-            retrieval_config,
-            self.collection_manager
-        )
+            # Initialize retrievers
+            self.vector_retriever = VectorRetriever(
+                retrieval_config,
+                self.collection_manager
+            )
 
-        self.hybrid_retriever = HybridRetriever(
-            retrieval_config,
-            self.collection_manager
-        )
-        self._initialized = True
+            # HybridRetriever wraps a VectorRetriever (not the CollectionManager);
+            # with no BM25 retriever it degrades to vector-only search.
+            self.hybrid_retriever = HybridRetriever(
+                retrieval_config,
+                self.vector_retriever
+            )
+            self._initialized = True
+        except ExternalServiceError:
+            raise  # re-raise our own 503 error
+        except Exception as e:
+            raise ExternalServiceError(
+                "Knowledge search is unavailable: failed to initialize retrieval stack",
+                details={"reason": str(e)}
+            )
     
     async def vector_search(
         self,
@@ -181,13 +201,13 @@ class SearchService:
         # Generate embedding
         query_embedding = self.embedder.embed_batch([processed_query])[0]
 
-        # Hybrid search
+        # Hybrid search. Fusion weights are configured on the retriever from
+        # retrieval.yaml; HybridRetriever.search() does not accept them as
+        # kwargs, so pass only the supported arguments.
         results = self.hybrid_retriever.search(
             query_embedding=query_embedding,
             query_text=processed_query,
             top_k=top_k,
-            vector_weight=vector_weight,
-            bm25_weight=bm25_weight,
             filters=filters
         )
         
@@ -227,9 +247,11 @@ class SearchService:
         # Get collection stats
         collection = self.collection_manager.get_or_create_collection()
         total_chunks = collection.count()
-        
+
         return {
             'total_documents': total_chunks,
             'collection_name': self.collection_manager.collection_name,
-            'embedding_dimension': self.collection_manager.embedding_dimension
+            # CollectionManager exposes no dimension attribute; read it from the
+            # active embedder instead.
+            'embedding_dimension': self.embedder.get_dimension()
         }

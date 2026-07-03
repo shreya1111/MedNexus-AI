@@ -13,7 +13,7 @@ from sqlalchemy import select, delete
 
 from app.database.models import User, Session, Conversation
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, ServiceError
+from app.core.exceptions import MedNexusException, NotFoundError, ServiceError, ExternalServiceError
 
 
 def _load_assistant():
@@ -21,14 +21,23 @@ def _load_assistant():
     Lazily import the Phase 4A/4B Medical Assistant.
 
     Imported on demand so the heavy AI/vector dependencies (chromadb,
-    sentence-transformers, google-generativeai, etc.) are not required just
+    sentence-transformers, httpx/SambaNova, etc.) are not required just
     to start the FastAPI backend. They are only needed when a chat endpoint
     is actually invoked.
+
+    Raises ExternalServiceError (503) if the optional AI stack is not
+    installed, so the endpoint returns a handled error instead of a 500.
     """
     scripts_dir = str(Path(__file__).parent.parent.parent.parent / "scripts")
     if scripts_dir not in sys.path:
         sys.path.append(scripts_dir)
-    from ai.assistant import MedicalAssistant, AssistantResponse
+    try:
+        from ai.assistant import MedicalAssistant, AssistantResponse
+    except ImportError as e:
+        raise ExternalServiceError(
+            "Chat service is unavailable: required AI dependencies are not installed",
+            details={"reason": str(e)}
+        )
     return MedicalAssistant, AssistantResponse
 
 
@@ -54,13 +63,22 @@ class ChatService:
         if self._assistant is None:
             try:
                 MedicalAssistant, _ = _load_assistant()
+                # Anchor config paths to the repo root (derived from this file's
+                # location), not the relative UPLOAD_DIR — the backend runs with
+                # its CWD in backend/, where config/ does not exist.
+                config_dir = Path(__file__).resolve().parents[3] / "config"
                 self._assistant = MedicalAssistant(
-                    config_path=str(Path(settings.UPLOAD_DIR).parent.parent / "config" / "assistant.yaml"),
-                    retrieval_config_path=str(Path(settings.UPLOAD_DIR).parent.parent / "config" / "retrieval.yaml"),
-                    embedding_config_path=str(Path(settings.UPLOAD_DIR).parent.parent / "config" / "embedding.yaml")
+                    config_path=str(config_dir / "assistant.yaml"),
+                    retrieval_config_path=str(config_dir / "retrieval.yaml"),
+                    embedding_config_path=str(config_dir / "embedding.yaml")
                 )
+            except ExternalServiceError:
+                raise  # re-raise our own 503 error
             except Exception as e:
-                raise ServiceError(f"Failed to initialize Medical Assistant: {str(e)}")
+                raise ExternalServiceError(
+                    "Chat service is unavailable: failed to initialize Medical Assistant",
+                    details={"reason": str(e)}
+                )
         return self._assistant
     
     async def send_message(
@@ -151,6 +169,8 @@ class ChatService:
                 "latency_ms": response.latency_ms
             }
         
+        except MedNexusException:
+            raise  # let handled exceptions (404, 503, etc.) propagate as-is
         except Exception as e:
             raise ServiceError(f"Chat service error: {str(e)}")
     
@@ -192,7 +212,7 @@ class ChatService:
                 "role": msg.role,
                 "content": msg.content,
                 "timestamp": msg.created_at,
-                "metadata": msg.metadata
+                "metadata": msg.extra_data
             }
             for msg in messages
         ]
@@ -222,7 +242,7 @@ class ChatService:
                 "created_at": session.created_at,
                 "last_accessed": session.last_accessed,
                 "is_active": session.is_active,
-                "metadata": session.metadata
+                "metadata": session.data
             }
             for session in sessions
         ]
@@ -310,7 +330,7 @@ class ChatService:
             session_id=session_id,
             role=role,
             content=content,
-            metadata=metadata,
+            extra_data=metadata,
             tokens_used=tokens_used,
             latency_ms=latency_ms,
             confidence=confidence

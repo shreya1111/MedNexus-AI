@@ -48,9 +48,13 @@ async def get_current_user(
     if not verify_token_type(payload, "access"):
         raise AuthenticationError("Invalid token type")
     
-    # Get user ID from payload
-    user_id: int = payload.get("sub")
-    if not user_id:
+    # Get user ID from payload ("sub" is stored as a string per JWT spec)
+    sub = payload.get("sub")
+    if sub is None:
+        raise AuthenticationError("Invalid token payload")
+    try:
+        user_id: int = int(sub)
+    except (TypeError, ValueError):
         raise AuthenticationError("Invalid token payload")
     
     # Get user from database

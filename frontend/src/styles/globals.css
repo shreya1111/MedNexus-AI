@@ -47,36 +47,20 @@
   }
   
   /* Typography Classes */
-  .text-display-lg {
-    @apply text-display-lg;
-  }
+
   
-  .text-display-lg-mobile {
-    @apply text-display-lg-mobile;
-  }
+
   
-  .text-headline-md {
-    @apply text-headline-md;
-  }
+
   
-  .text-body-lg {
-    @apply text-body-lg;
-  }
-  
-  .text-body-md {
-    @apply text-body-md;
-  }
-  
-  .text-body-sm {
-    @apply text-body-sm;
-  }
+
   
   .text-label-caps {
-    @apply text-label-caps uppercase;
+    @apply uppercase;
   }
   
   .text-mono-data {
-    @apply text-mono-data font-mono;
+    @apply font-mono;
   }
   
   /* Focus Ring */

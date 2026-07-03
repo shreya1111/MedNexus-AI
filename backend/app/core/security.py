@@ -6,6 +6,7 @@ Handles JWT tokens, password hashing, and security utilities.
 
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any
+from uuid import uuid4
 from jose import JWTError, jwt
 from passlib.context import CryptContext
 
@@ -66,14 +67,20 @@ def create_access_token(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
     
-    to_encode.update({"exp": expire, "type": "access"})
-    
+    to_encode.update({"exp": expire, "type": "access", "jti": str(uuid4())})
+
+    # JWT spec requires "sub" (subject) to be a string; python-jose enforces
+    # this and raises JWTClaimsError on decode otherwise. Cast here so callers
+    # can keep passing numeric user ids.
+    if "sub" in to_encode and not isinstance(to_encode["sub"], str):
+        to_encode["sub"] = str(to_encode["sub"])
+
     encoded_jwt = jwt.encode(
         to_encode,
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM
     )
-    
+
     return encoded_jwt
 
 
@@ -100,14 +107,20 @@ def create_refresh_token(
             days=settings.REFRESH_TOKEN_EXPIRE_DAYS
         )
     
-    to_encode.update({"exp": expire, "type": "refresh"})
-    
+    to_encode.update({"exp": expire, "type": "refresh", "jti": str(uuid4())})
+
+    # JWT spec requires "sub" (subject) to be a string; python-jose enforces
+    # this and raises JWTClaimsError on decode otherwise. Cast here so callers
+    # can keep passing numeric user ids.
+    if "sub" in to_encode and not isinstance(to_encode["sub"], str):
+        to_encode["sub"] = str(to_encode["sub"])
+
     encoded_jwt = jwt.encode(
         to_encode,
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM
     )
-    
+
     return encoded_jwt
 
 

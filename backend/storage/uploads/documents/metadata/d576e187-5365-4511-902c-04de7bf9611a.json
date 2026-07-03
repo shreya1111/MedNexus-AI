@@ -1,0 +1,28 @@
+{
+  "filename": "d576e187-5365-4511-902c-04de7bf9611a.txt",
+  "original_filename": "d576e187-5365-4511-902c-04de7bf9611a.txt",
+  "source": "knowledge_base",
+  "processing_date": "2026-07-01T23:04:22.638101",
+  "input_path": "storage\\uploads\\documents\\d576e187-5365-4511-902c-04de7bf9611a.txt",
+  "output_path": "storage\\uploads\\documents\\processed\\d576e187-5365-4511-902c-04de7bf9611a.txt",
+  "original_size_bytes": 20,
+  "processed_size_bytes": 19,
+  "original_extension": ".txt",
+  "extraction_status": "success",
+  "extraction_method": "text",
+  "extraction_time_seconds": 0.007330894470214844,
+  "char_count": 20,
+  "word_count": 3,
+  "cleaning_applied": true,
+  "cleaning_reduction_percent": 5.0,
+  "cleaning_operations": [
+    "normalize_unicode_manual",
+    "normalize_line_endings",
+    "remove_excessive_whitespace",
+    "remove_duplicate_lines",
+    "remove_short_lines",
+    "limit_newlines"
+  ],
+  "checksum": "fdec4cddf20a78b6bbc2f482564b747ee43e7be41f9ec34343fbbf10bc035eb4",
+  "checksum_algorithm": "sha256"
+}

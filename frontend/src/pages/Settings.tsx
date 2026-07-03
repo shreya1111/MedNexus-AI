@@ -5,7 +5,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { useSettings, useUpdateSettings } from '@/hooks/useProfile'
-import Skeleton from '@/components/ui/skeleton'
+import { Skeleton } from '@/components/ui/skeleton'
 import ErrorState from '@/components/features/error-state'
 import { Settings as SettingsType } from '@/services/profile.service'
 

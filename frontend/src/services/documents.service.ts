@@ -60,7 +60,7 @@ const documentsService = {
     
     const params = source ? { source } : {}
     
-    const response = await api.post('/api/v1/documents/upload', formData, {
+    const response = await api.post('/documents/upload', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
@@ -70,35 +70,35 @@ const documentsService = {
   },
 
   async getDocuments(params?: DocumentFilterParams): Promise<DocumentList> {
-    const response = await api.get<DocumentList>('/api/v1/documents', { params })
+    const response = await api.get<DocumentList>('/documents', { params })
     return response.data
   },
 
   async getDocument(id: number): Promise<DocumentDetail> {
-    const response = await api.get<DocumentDetail>(`/api/v1/documents/${id}`)
+    const response = await api.get<DocumentDetail>(`/documents/${id}`)
     return response.data
   },
 
   async renameDocument(id: number, newFilename: string): Promise<DocumentDetail> {
-    const response = await api.put<DocumentDetail>(`/api/v1/documents/${id}/rename`, {
+    const response = await api.put<DocumentDetail>(`/documents/${id}/rename`, {
       new_filename: newFilename,
     })
     return response.data
   },
 
   async downloadDocument(id: number): Promise<Blob> {
-    const response = await api.get(`/api/v1/documents/${id}/download`, {
+    const response = await api.get(`/documents/${id}/download`, {
       responseType: 'blob',
     })
     return response.data
   },
 
   async deleteDocument(id: number): Promise<void> {
-    await api.delete(`/api/v1/documents/${id}`)
+    await api.delete(`/documents/${id}`)
   },
 
   async getStats(): Promise<DocumentStats> {
-    const response = await api.get<DocumentStats>('/api/v1/documents/stats')
+    const response = await api.get<DocumentStats>('/documents/stats')
     return response.data
   },
 }

@@ -16,7 +16,7 @@ from fastapi import UploadFile
 
 from app.database.models import User, Document, MedicalReport
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, ServiceError, ValidationError
+from app.core.exceptions import NotFoundError, ServiceError, ValidationError, ExternalServiceError
 
 
 def _load_processing_stack():
@@ -24,14 +24,23 @@ def _load_processing_stack():
     Lazily import the document processing and AI assistant modules.
 
     Imported on demand so the heavy AI/vector dependencies (chromadb,
-    sentence-transformers, google-generativeai, etc.) are not required just
+    sentence-transformers, httpx/SambaNova, etc.) are not required just
     to start the FastAPI backend.
+
+    Raises ExternalServiceError (503) if the optional AI stack is not
+    installed, so the endpoint returns a handled error instead of a 500.
     """
     scripts_dir = str(Path(__file__).parent.parent.parent.parent / "scripts")
     if scripts_dir not in sys.path:
         sys.path.append(scripts_dir)
-    from processors.document_processor import DocumentProcessor
-    from ai.assistant import MedicalAssistant
+    try:
+        from processors.document_processor import DocumentProcessor
+        from ai.assistant import MedicalAssistant
+    except ImportError as e:
+        raise ExternalServiceError(
+            "Reports service is unavailable: required AI dependencies are not installed",
+            details={"reason": str(e)}
+        )
     return DocumentProcessor, MedicalAssistant
 
 
@@ -91,8 +100,13 @@ class ReportsService:
                     retrieval_config_path=str(config_dir / "retrieval.yaml"),
                     embedding_config_path=str(config_dir / "embedding.yaml")
                 )
+            except ExternalServiceError:
+                raise  # re-raise our own 503 error
             except Exception as e:
-                raise ServiceError(f"Failed to initialize Medical Assistant: {str(e)}")
+                raise ExternalServiceError(
+                    "Reports service is unavailable: failed to initialize Medical Assistant",
+                    details={"reason": str(e)}
+                )
         return self._assistant
     
     async def upload_report(
@@ -167,7 +181,7 @@ class ReportsService:
                 if processing_result.status in ['success', 'partial']:
                     document.is_processed = True
                     document.processing_status = "completed"
-                    document.metadata = processing_result.metadata
+                    document.extra_data = processing_result.metadata
                 else:
                     document.processing_status = "failed"
                     document.processing_error = processing_result.error_message
@@ -252,18 +266,18 @@ class ReportsService:
         analysis_result = await self.db.execute(
             select(MedicalReport).where(
                 MedicalReport.user_id == user.id,
-                MedicalReport.metadata['document_id'].astext == str(report_id)
+                MedicalReport.extra_data['document_id'].as_integer() == report_id
             ).order_by(MedicalReport.created_at.desc())
         )
         analysis_record = analysis_result.scalar_one_or_none()
         
         analysis = None
-        if analysis_record and analysis_record.metadata:
+        if analysis_record and analysis_record.extra_data:
             analysis = {
                 "summary": analysis_record.output_text,
-                "findings": analysis_record.metadata.get("findings", []),
-                "recommendations": analysis_record.metadata.get("recommendations", []),
-                "risks": analysis_record.metadata.get("risks", []),
+                "findings": analysis_record.extra_data.get("findings", []),
+                "recommendations": analysis_record.extra_data.get("recommendations", []),
+                "risks": analysis_record.extra_data.get("risks", []),
                 "confidence": analysis_record.confidence or 0.0
             }
         
@@ -277,7 +291,7 @@ class ReportsService:
             "processing_status": document.processing_status,
             "processing_error": document.processing_error,
             "analysis": analysis,
-            "metadata": document.metadata,
+            "metadata": document.extra_data,
             "created_at": document.created_at,
             "updated_at": document.updated_at
         }
@@ -321,7 +335,7 @@ class ReportsService:
         
         try:
             # Read processed text
-            processed_path = Path(document.metadata.get("output_path", ""))
+            processed_path = Path(document.extra_data.get("output_path", ""))
             if not processed_path.exists():
                 raise ServiceError("Processed file not found")
             
@@ -353,7 +367,7 @@ class ReportsService:
                 report_type="analysis",
                 input_text=report_text[:5000],  # Store first 5000 chars
                 output_text=analysis_result["summary"],
-                metadata={
+                extra_data={
                     "document_id": report_id,
                     "findings": analysis_result["findings"],
                     "recommendations": analysis_result["recommendations"],
@@ -408,16 +422,19 @@ class ReportsService:
             file_path.unlink()
         
         # Delete processed file if exists
-        if document.metadata and "output_path" in document.metadata:
-            processed_path = Path(document.metadata["output_path"])
+        if document.extra_data and "output_path" in document.extra_data:
+            processed_path = Path(document.extra_data["output_path"])
             if processed_path.exists():
                 processed_path.unlink()
         
-        # Delete related medical reports
+        # Delete related medical reports.
+        # Use as_integer() (backend-agnostic) instead of astext, which is
+        # PostgreSQL-only and raises on SQLite. document_id is stored as an int,
+        # so compare as int — on SQLite a text compare would never match.
         await self.db.execute(
             delete(MedicalReport).where(
                 MedicalReport.user_id == user.id,
-                MedicalReport.metadata['document_id'].astext == str(report_id)
+                MedicalReport.extra_data['document_id'].as_integer() == report_id
             )
         )
         

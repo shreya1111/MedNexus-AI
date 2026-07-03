@@ -21,10 +21,10 @@ class ProfileService:
         "language": "en",
         "notifications_enabled": True,
         "email_notifications": True,
-        "ai_model": "gemini-2.0-flash",
+        "ai_model": "Meta-Llama-3.3-70B-Instruct",
         "retrieval_top_k": 5,
         "chunk_size": 512,
-        "embedding_provider": "google"
+        "embedding_provider": "sambanova"
     }
     
     def __init__(self, db: AsyncSession):

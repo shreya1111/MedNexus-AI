@@ -8,7 +8,7 @@ import sys
 import json
 import uuid
 from pathlib import Path
-from typing import Dict, Any, Optional
+from typing import Dict, Any, List, Optional
 from datetime import datetime, timedelta
 
 sys.path.append(str(Path(__file__).parent.parent.parent))

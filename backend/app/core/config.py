@@ -62,9 +62,10 @@ class Settings(BaseSettings):
             return [ext.strip() for ext in self.ALLOWED_EXTENSIONS.split(",")]
         return ["pdf", "txt", "md"]
     
-    # Gemini API
-    GEMINI_API_KEY: str
-    
+    # AI providers
+    # SambaNova is the sole provider for chat + embeddings (OpenAI-compatible).
+    SAMBANOVA_API_KEY: str = ""
+
     # ChromaDB
     CHROMA_PERSIST_DIR: str = "storage/chroma"
     CHROMA_HOST: str = "localhost"
@@ -93,3 +94,12 @@ class Settings(BaseSettings):
 
 # Global settings instance
 settings = Settings()
+
+# The AI/RAG stack (scripts/) reads provider keys straight from os.environ via
+# os.getenv(). Pydantic loads .env into `settings` but does NOT populate
+# os.environ, so mirror the keys back so the embedder/assistant can find them.
+import os as _os
+for _key in ("SAMBANOVA_API_KEY",):
+    _val = getattr(settings, _key, "")
+    if _val and not _os.environ.get(_key):
+        _os.environ[_key] = _val

@@ -41,7 +41,7 @@ const reportsService = {
     const formData = new FormData()
     formData.append('file', file)
     
-    const response = await api.post('/api/v1/reports/upload', formData, {
+    const response = await api.post('/reports/upload', formData, {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
@@ -50,12 +50,12 @@ const reportsService = {
   },
 
   async getReports(): Promise<Report[]> {
-    const response = await api.get<ReportList>('/api/v1/reports')
+    const response = await api.get<ReportList>('/reports')
     return response.data.reports
   },
 
   async getReport(id: string): Promise<Report> {
-    const response = await api.get<Report>(`/api/v1/reports/${id}`)
+    const response = await api.get<Report>(`/reports/${id}`)
     return response.data
   },
 
@@ -65,7 +65,7 @@ const reportsService = {
     includeRisks: boolean = true
   ): Promise<ReportAnalysis> {
     const response = await api.post<ReportAnalysis>(
-      `/api/v1/reports/${id}/analyze`,
+      `/reports/${id}/analyze`,
       null,
       {
         params: {
@@ -78,7 +78,7 @@ const reportsService = {
   },
 
   async deleteReport(id: string): Promise<void> {
-    await api.delete(`/api/v1/reports/${id}`)
+    await api.delete(`/reports/${id}`)
   },
 }
 

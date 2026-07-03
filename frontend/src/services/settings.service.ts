@@ -24,26 +24,26 @@ export interface ApiKey {
 
 const settingsService = {
   async getSettings(): Promise<UserSettings> {
-    const response = await api.get('/api/v1/settings')
+    const response = await api.get('/settings')
     return response.data
   },
 
   async updateSettings(data: Partial<UserSettings>): Promise<UserSettings> {
-    const response = await api.put('/api/v1/settings', data)
+    const response = await api.put('/settings', data)
     return response.data
   },
 
   async generateApiKey(name: string): Promise<ApiKey> {
-    const response = await api.post('/api/v1/settings/api-keys', { name })
+    const response = await api.post('/settings/api-keys', { name })
     return response.data
   },
 
   async revokeApiKey(keyId: string): Promise<void> {
-    await api.delete(`/api/v1/settings/api-keys/${keyId}`)
+    await api.delete(`/settings/api-keys/${keyId}`)
   },
 
   async changePassword(currentPassword: string, newPassword: string): Promise<void> {
-    await api.post('/api/v1/settings/password', {
+    await api.post('/settings/password', {
       current_password: currentPassword,
       new_password: newPassword,
     })

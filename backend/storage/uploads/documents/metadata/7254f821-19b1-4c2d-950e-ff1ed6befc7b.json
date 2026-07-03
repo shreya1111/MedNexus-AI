@@ -1,0 +1,29 @@
+{
+  "filename": "7254f821-19b1-4c2d-950e-ff1ed6befc7b.txt",
+  "original_filename": "7254f821-19b1-4c2d-950e-ff1ed6befc7b.pdf",
+  "source": "manual_upload",
+  "processing_date": "2026-07-03T23:44:11.952966",
+  "input_path": "storage\\uploads\\documents\\7254f821-19b1-4c2d-950e-ff1ed6befc7b.pdf",
+  "output_path": "storage\\uploads\\documents\\processed\\7254f821-19b1-4c2d-950e-ff1ed6befc7b.txt",
+  "original_size_bytes": 412434,
+  "processed_size_bytes": 43961,
+  "original_extension": ".pdf",
+  "extraction_status": "success",
+  "extraction_method": "pypdf",
+  "extraction_time_seconds": 0.3036787509918213,
+  "char_count": 14889,
+  "word_count": 309,
+  "page_count": 6,
+  "cleaning_applied": true,
+  "cleaning_reduction_percent": 0.0,
+  "cleaning_operations": [
+    "normalize_unicode_manual",
+    "normalize_line_endings",
+    "remove_excessive_whitespace",
+    "remove_duplicate_lines",
+    "remove_short_lines",
+    "limit_newlines"
+  ],
+  "checksum": "e79292587eddc188074438fb8968a8632270a5c1536ce613022811dc3f50f904",
+  "checksum_algorithm": "sha256"
+}

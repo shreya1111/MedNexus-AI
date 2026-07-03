@@ -31,7 +31,7 @@ class EmbeddingBenchmark:
         
         # Cost configuration
         cost_config = config.get('cost_estimation', {})
-        self.gemini_cost = cost_config.get('gemini_cost_per_1m_tokens', 0.00025)
+        self.api_cost = cost_config.get('api_cost_per_1m_tokens', 0.00025)
         self.storage_cost = cost_config.get('storage_cost_per_gb_month', 0.023)
         
         # Metrics to track
@@ -146,8 +146,8 @@ class EmbeddingBenchmark:
         total_tokens = successful * tokens_per_chunk
         
         # Estimate API cost
-        if provider == 'gemini':
-            api_cost = (total_tokens / 1_000_000) * self.gemini_cost
+        if provider in ('sambanova', 'samba'):
+            api_cost = (total_tokens / 1_000_000) * self.api_cost
         else:
             api_cost = 0.0  # Local models have no API cost
         

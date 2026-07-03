@@ -3,20 +3,30 @@
 
 # Provider Configuration
 provider:
-  # Active provider: gemini, sentence-transformers
-  active: "sentence-transformers"
-  
+  # Active provider: sentence_transformers, sambanova
+  # NOTE: must match a settings block key below exactly (underscore, not hyphen)
+  # — the settings are looked up as provider[active].
+  # Embeddings run locally via sentence-transformers (no API key, 384-dim to
+  # match the vector collection). SambaNova Cloud has no embeddings endpoint,
+  # so it is NOT used for embeddings — only for chat/LLM (see assistant.yaml).
+  active: "sentence_transformers"
+
   # Provider-specific settings
-  gemini:
-    model: "models/text-embedding-004"
-    api_key_env: "GEMINI_API_KEY"
-    task_type: "RETRIEVAL_DOCUMENT"
-    title_prefix: "Medical Document"
-    dimension: 768
-    max_batch_size: 100
-    rate_limit_rpm: 1500  # Requests per minute
-    retry_delay: 2
-    
+  sambanova:
+    model: "E5-Mistral-7B-Instruct"
+    base_url: "https://api.sambanova.ai/v1"
+    api_key_env: "SAMBANOVA_API_KEY"
+    dimension: 4096
+    batch_size: 32
+    max_batch_size: 32
+    # SambaNova Cloud currently exposes no embeddings endpoint, so this call
+    # will fail — keep timeout/retries low so retrieval degrades fast to
+    # LLM-only chat instead of hanging. (Switch `active` to sentence-transformers
+    # and raise these once a real embedding provider is in place.)
+    timeout: 5
+    max_retries: 1
+    retry_delay: 1
+
   sentence_transformers:
     model: "sentence-transformers/all-MiniLM-L6-v2"
     device: "cpu"  # cpu, cuda, mps
@@ -127,7 +137,7 @@ benchmark:
   # Cost estimation
   cost_estimation:
     enabled: true
-    gemini_cost_per_1m_tokens: 0.00025  # $0.00025 per 1k tokens
+    api_cost_per_1m_tokens: 0.00025  # SambaNova embeddings, per 1M tokens
     storage_cost_per_gb_month: 0.023  # $0.023 per GB/month
   
   # Output files

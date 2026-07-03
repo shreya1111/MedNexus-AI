@@ -110,17 +110,16 @@ def rule_based_answer(question: str) -> str:
 def get_rag_answer(question: str, session_id: str, context: Optional[str] = None) -> tuple[str, float, List[Dict]]:
     """
     Full RAG pipeline:
-    1. Load OpenAI/Gemini embeddings
+    1. Load SambaNova embeddings
     2. Query Pinecone/ChromaDB vector store
     3. Retrieve relevant chunks
     4. Generate answer via LLM with context
     Falls back to rule-based if APIs unavailable.
     """
     try:
-        openai_key = os.getenv("OPENAI_API_KEY", "")
-        gemini_key = os.getenv("GEMINI_API_KEY", "")
+        sambanova_key = os.getenv("SAMBANOVA_API_KEY", "")
 
-        if openai_key.startswith("sk-") or gemini_key:
+        if sambanova_key:
             # Full LangChain RAG pipeline would go here
             # For brevity, using rule-based + noting that production would use LangChain
             logger.info("API keys detected; full RAG pipeline would execute here")
@@ -270,7 +269,7 @@ async def summarize_record(req: SummarizeRequest):
         "• Key medical values within normal/abnormal ranges noted\n"
         "• Relevant medical entities extracted\n"
         "• Follow-up recommendations generated\n\n"
-        "Configure OPENAI_API_KEY or GEMINI_API_KEY to enable full AI summarization powered by GPT-4/Gemini."
+        "Configure SAMBANOVA_API_KEY to enable full AI summarization powered by SambaNova (Llama 3.3 70B)."
     )
     return {"record_id": req.record_id, "summary": summary, "processed_at": datetime.utcnow().isoformat()}
 

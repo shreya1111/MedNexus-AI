@@ -1341,7 +1341,7 @@ Examples:
   
   # Generate embeddings
   python -m scripts.cli.main embed
-  python -m scripts.cli.main embed --provider gemini
+  python -m scripts.cli.main embed --provider sambanova
   python -m scripts.cli.main embed --provider sentence-transformers --source medquad
   python -m scripts.cli.main embed --force --limit 100
   
@@ -1453,7 +1453,7 @@ Examples:
     
     # Embed command
     parser_embed = subparsers.add_parser("embed", help="Generate embeddings for chunks")
-    parser_embed.add_argument("--provider", help="Embedding provider (gemini, sentence-transformers)")
+    parser_embed.add_argument("--provider", help="Embedding provider (sambanova, sentence-transformers)")
     parser_embed.add_argument("--source", help="Filter by source name")
     parser_embed.add_argument("--document", help="Filter by document name")
     parser_embed.add_argument("--limit", type=int, help="Limit number of chunks to process")

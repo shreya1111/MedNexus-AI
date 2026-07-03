@@ -11,7 +11,11 @@ from typing import Dict, Any, List, Optional
 sys.path.append(str(Path(__file__).parent.parent.parent))
 
 from utils.logger import get_logger
-from ai.assistant.medical_prompt_templates import MedicalPromptTemplates, SYSTEM_INSTRUCTION
+from ai.assistant.medical_prompt_templates import (
+    MedicalPromptTemplates,
+    SYSTEM_INSTRUCTION,
+    GENERAL_KNOWLEDGE_SYSTEM_INSTRUCTION,
+)
 
 
 class PromptBuilder:
@@ -68,10 +72,16 @@ class PromptBuilder:
         """
         # Select template
         template_name = template_name or self.default_template
-        
+
         # Detect query type for automatic template selection
         if not template_name or template_name == 'medical_qa':
             template_name = self._detect_query_type(query)
+
+        # When no context was retrieved, fall back to a general-knowledge prompt
+        # so the assistant still answers (with disclaimers) instead of refusing.
+        grounded = bool(context and context.strip())
+        if not grounded:
+            context = "(No reference documents were retrieved for this question.)"
         
         try:
             template = self.templates.get_template(template_name)
@@ -94,14 +104,15 @@ class PromptBuilder:
         # Format prompt
         try:
             prompt = self._format_with_system_instruction(
-                template.format(**template_vars)
+                template.format(**template_vars), grounded=grounded
             )
         except KeyError as e:
             self.logger.error(f"Missing template variable: {e}")
             # Fallback to basic template
             basic_template = self.templates.get_template('medical_qa')
             prompt = self._format_with_system_instruction(
-                basic_template.format(context=context, question=query)
+                basic_template.format(context=context, question=query),
+                grounded=grounded
             )
         
         self.logger.debug(f"Built prompt using template: {template_name}")
@@ -165,17 +176,21 @@ class PromptBuilder:
         # Default to medical Q&A
         return 'medical_qa'
     
-    def _format_with_system_instruction(self, prompt: str) -> str:
+    def _format_with_system_instruction(self, prompt: str, grounded: bool = True) -> str:
         """
         Add system instruction to prompt.
-        
+
         Args:
             prompt: Base prompt
-            
+            grounded: True if real context was retrieved. When False, use the
+                general-knowledge instruction so the model answers from its own
+                knowledge (with disclaimers) instead of refusing.
+
         Returns:
             Prompt with system instruction
         """
-        return f"{self.system_instruction}\n\n{prompt}"
+        instruction = self.system_instruction if grounded else GENERAL_KNOWLEDGE_SYSTEM_INSTRUCTION
+        return f"{instruction}\n\n{prompt}"
     
     def _format_conversation_history(
         self,

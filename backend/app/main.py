@@ -31,23 +31,24 @@ async def lifespan(app: FastAPI):
     
     Handles startup and shutdown events.
     """
-    # Startup
-    print("🚀 Starting MedNexus-AI Backend...")
-    
+    # Startup (ASCII-only: Windows consoles default to cp1252 and raise
+    # UnicodeEncodeError on emoji, which crashes application startup)
+    print("[startup] Starting MedNexus-AI Backend...")
+
     # Initialize database
     if settings.ENVIRONMENT != "test":
         await init_db()
-        print("✅ Database initialized")
-    
-    print(f"✅ {settings.APP_NAME} v{settings.APP_VERSION} started")
-    print(f"📖 Docs: http://{settings.HOST}:{settings.PORT}{settings.DOCS_URL}")
-    
+        print("[startup] Database initialized")
+
+    print(f"[startup] {settings.APP_NAME} v{settings.APP_VERSION} started")
+    print(f"[startup] Docs: http://{settings.HOST}:{settings.PORT}{settings.DOCS_URL}")
+
     yield
-    
+
     # Shutdown
-    print("🛑 Shutting down MedNexus-AI Backend...")
+    print("[shutdown] Shutting down MedNexus-AI Backend...")
     await close_db()
-    print("✅ Cleanup complete")
+    print("[shutdown] Cleanup complete")
 
 
 # Create FastAPI application

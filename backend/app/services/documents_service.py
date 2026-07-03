@@ -16,7 +16,7 @@ from fastapi import UploadFile
 
 from app.database.models import User, Document
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, ServiceError, ValidationError
+from app.core.exceptions import NotFoundError, ServiceError, ValidationError, ExternalServiceError
 
 
 def _load_document_processor():
@@ -25,11 +25,20 @@ def _load_document_processor():
 
     Imported on demand so the heavy AI/vector dependencies are not required
     just to start the FastAPI backend.
+
+    Raises ExternalServiceError (503) if the optional processing stack is not
+    installed, so the endpoint returns a handled error instead of a 500.
     """
     scripts_dir = str(Path(__file__).parent.parent.parent.parent / "scripts")
     if scripts_dir not in sys.path:
         sys.path.append(scripts_dir)
-    from processors.document_processor import DocumentProcessor
+    try:
+        from processors.document_processor import DocumentProcessor
+    except ImportError as e:
+        raise ExternalServiceError(
+            "Documents service is unavailable: required processing dependencies are not installed",
+            details={"reason": str(e)}
+        )
     return DocumentProcessor
 
 
@@ -47,7 +56,39 @@ class DocumentsService:
         'application/msword',
         'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
     }
-    
+
+    # Extensions we accept, cross-checked against the filename. The client-sent
+    # content_type is spoofable, so it is not trusted on its own.
+    ALLOWED_EXTENSIONS = {'.pdf', '.txt', '.md', '.doc', '.docx'}
+
+    # Leading magic bytes for binary formats, verified against actual content.
+    _MAGIC_SIGNATURES = {
+        '.pdf': (b'%PDF',),
+        '.docx': (b'PK\x03\x04',),           # docx is a zip container
+        '.doc': (b'\xd0\xcf\x11\xe0',),      # legacy OLE compound file
+    }
+
+    @classmethod
+    def _validate_content(cls, filename: str, content: bytes) -> None:
+        """
+        Validate an upload by extension + magic bytes rather than trusting the
+        client-supplied content_type (which is trivially spoofable).
+
+        Raises ValidationError if the extension is not allowed or the file's
+        real bytes do not match its claimed type.
+        """
+        ext = Path(filename).suffix.lower()
+        if ext not in cls.ALLOWED_EXTENSIONS:
+            raise ValidationError(
+                f"File extension not allowed. Allowed: {', '.join(sorted(cls.ALLOWED_EXTENSIONS))}"
+            )
+        signatures = cls._MAGIC_SIGNATURES.get(ext)
+        # Text formats (.txt/.md) have no reliable signature; accept as-is.
+        if signatures and not any(content.startswith(sig) for sig in signatures):
+            raise ValidationError(
+                f"File content does not match its '{ext}' extension"
+            )
+
     MAX_FILE_SIZE = 10 * 1024 * 1024  # 10MB
     
     def __init__(self, db: AsyncSession):
@@ -113,7 +154,10 @@ class DocumentsService:
         
         if file_size == 0:
             raise ValidationError("File is empty")
-        
+
+        # Verify the real bytes match the claimed type (don't trust content_type)
+        self._validate_content(file.filename, content)
+
         try:
             # Generate unique filename
             file_ext = Path(file.filename).suffix
@@ -134,7 +178,7 @@ class DocumentsService:
                 mime_type=file.content_type,
                 is_processed=False,
                 processing_status="pending",
-                metadata={"source": source or "manual_upload"}
+                extra_data={"source": source or "manual_upload"}
             )
             
             self.db.add(document)
@@ -152,8 +196,8 @@ class DocumentsService:
                 if processing_result.status in ['success', 'partial']:
                     document.is_processed = True
                     document.processing_status = "completed"
-                    document.metadata = {
-                        **document.metadata,
+                    document.extra_data = {
+                        **document.extra_data,
                         **processing_result.metadata
                     }
                 else:
@@ -213,7 +257,9 @@ class DocumentsService:
         if mime_type:
             filters.append(Document.mime_type == mime_type)
         if source:
-            filters.append(Document.metadata['source'].astext == source)
+            # as_string() is backend-agnostic; astext is PostgreSQL-only and
+            # raises on SQLite.
+            filters.append(Document.extra_data['source'].as_string() == source)
         if is_processed is not None:
             filters.append(Document.is_processed == is_processed)
         if date_from:
@@ -246,7 +292,7 @@ class DocumentsService:
                 "mime_type": doc.mime_type,
                 "is_processed": doc.is_processed,
                 "processing_status": doc.processing_status,
-                "source": doc.metadata.get("source") if doc.metadata else None,
+                "source": doc.extra_data.get("source") if doc.extra_data else None,
                 "created_at": doc.created_at,
                 "updated_at": doc.updated_at
             }
@@ -288,8 +334,8 @@ class DocumentsService:
             "is_processed": document.is_processed,
             "processing_status": document.processing_status,
             "processing_error": document.processing_error,
-            "source": document.metadata.get("source") if document.metadata else None,
-            "metadata": document.metadata,
+            "source": document.extra_data.get("source") if document.extra_data else None,
+            "metadata": document.extra_data,
             "checksum": document.checksum,
             "created_at": document.created_at,
             "updated_at": document.updated_at
@@ -365,14 +411,14 @@ class DocumentsService:
             file_path.unlink()
         
         # Delete processed file if exists
-        if document.metadata and "output_path" in document.metadata:
-            processed_path = Path(document.metadata["output_path"])
+        if document.extra_data and "output_path" in document.extra_data:
+            processed_path = Path(document.extra_data["output_path"])
             if processed_path.exists():
                 processed_path.unlink()
         
         # Delete metadata file if exists
-        if document.metadata and "metadata_path" in document.metadata:
-            metadata_path = Path(document.metadata["metadata_path"])
+        if document.extra_data and "metadata_path" in document.extra_data:
+            metadata_path = Path(document.extra_data["metadata_path"])
             if metadata_path.exists():
                 metadata_path.unlink()
         

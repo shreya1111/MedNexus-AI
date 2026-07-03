@@ -3,7 +3,7 @@ import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import EmptyState from '@/components/features/empty-state'
 import ErrorState from '@/components/features/error-state'
-import Skeleton from '@/components/ui/skeleton'
+import { Skeleton } from '@/components/ui/skeleton'
 import { 
   FileText, 
   Upload, 

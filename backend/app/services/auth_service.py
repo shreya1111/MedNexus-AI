@@ -159,9 +159,13 @@ class AuthService:
         if not verify_token_type(payload, "refresh"):
             raise AuthenticationError("Invalid token type")
         
-        # Get user ID
-        user_id: int = payload.get("sub")
-        if not user_id:
+        # Get user ID ("sub" is stored as a string per JWT spec)
+        sub = payload.get("sub")
+        if sub is None:
+            raise AuthenticationError("Invalid token payload")
+        try:
+            user_id: int = int(sub)
+        except (TypeError, ValueError):
             raise AuthenticationError("Invalid token payload")
         
         # Verify token exists and not revoked

@@ -12,7 +12,7 @@ sys.path.append(str(Path(__file__).parent.parent))
 
 from embeddings.base_embedder import BaseEmbedder
 from embeddings.sentence_transformer_embedder import SentenceTransformerEmbedder
-from embeddings.gemini_embedder import GeminiEmbedder
+from embeddings.sambanova_embedder import SambaNovaEmbedder
 from utils.logger import get_logger
 
 
@@ -24,8 +24,8 @@ class ProviderFactory:
         'sentence-transformers': SentenceTransformerEmbedder,
         'sentence_transformers': SentenceTransformerEmbedder,
         'st': SentenceTransformerEmbedder,
-        'gemini': GeminiEmbedder,
-        'google': GeminiEmbedder,
+        'sambanova': SambaNovaEmbedder,
+        'samba': SambaNovaEmbedder,
     }
     
     @classmethod
@@ -38,7 +38,7 @@ class ProviderFactory:
         Create an embedding provider instance.
         
         Args:
-            provider_name: Name of the provider (e.g., 'gemini', 'sentence-transformers')
+            provider_name: Name of the provider (e.g., 'sambanova', 'sentence-transformers')
             config: Provider-specific configuration
             
         Returns:

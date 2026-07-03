@@ -70,7 +70,7 @@ class MedicalAssistant:
     
     Integrates:
     - Vector retrieval
-    - LLM generation (Gemini)
+    - LLM generation (SambaNova)
     - Safety guardrails
     - Citation management
     - Context assembly
@@ -144,42 +144,48 @@ class MedicalAssistant:
         self.output_validator = OutputValidator(self.config)
         self.confidence_estimator = ConfidenceEstimator(self.config)
         
-        # Initialize LLM (Gemini)
+        # Initialize LLM (SambaNova)
         self._initialize_llm()
         
         self.logger.info("All components initialized")
     
     def _initialize_llm(self):
-        """Initialize Gemini LLM."""
-        import google.generativeai as genai
+        """Initialize the SambaNova LLM (OpenAI-compatible chat completions)."""
         import os
-        
-        # Get API key from environment
-        api_key = os.getenv('GEMINI_API_KEY')
-        if not api_key:
-            raise ValueError("GEMINI_API_KEY not found in environment")
-        
-        genai.configure(api_key=api_key)
-        
+        import httpx
+
         # Get LLM config
         llm_config = self.config.get('llm', {})
-        model_name = llm_config.get('model', 'gemini-2.0-flash-exp')
-        
-        # Generation config
+
+        # API key from environment (SambaNova, falling back to a generic name)
+        api_key_env = llm_config.get('api_key_env', 'SAMBANOVA_API_KEY')
+        api_key = os.getenv(api_key_env)
+        if not api_key:
+            raise ValueError(f"{api_key_env} not found in environment")
+
+        self.llm_base_url = llm_config.get(
+            'base_url', 'https://api.sambanova.ai/v1'
+        ).rstrip('/')
+        self.llm_model = llm_config.get('model', 'Meta-Llama-3.3-70B-Instruct')
+
+        # Generation config (OpenAI-style parameters)
         self.generation_config = {
             'temperature': llm_config.get('temperature', 0.1),
             'top_p': llm_config.get('top_p', 0.95),
-            'top_k': llm_config.get('top_k', 40),
-            'max_output_tokens': llm_config.get('max_output_tokens', 2048),
+            'max_tokens': llm_config.get('max_output_tokens', 2048),
         }
-        
-        # Initialize model
-        self.llm = genai.GenerativeModel(
-            model_name=model_name,
-            generation_config=self.generation_config
+
+        # Persistent HTTP client for the OpenAI-compatible endpoint
+        self.llm = httpx.Client(
+            base_url=self.llm_base_url,
+            timeout=llm_config.get('timeout', 120),
+            headers={
+                'Authorization': f'Bearer {api_key}',
+                'Content-Type': 'application/json',
+            },
         )
-        
-        self.logger.info(f"Gemini LLM initialized: {model_name}")
+
+        self.logger.info(f"SambaNova LLM initialized: {self.llm_model}")
     
     def ask(
         self,
@@ -224,26 +230,40 @@ class MedicalAssistant:
             # 2. Process query
             processed_query = self.query_processor.process(query)
             
-            # 3. Generate query embedding
-            query_embedding = self.embedder.embed_batch([processed_query])[0]
-            
-            # 4. Retrieve relevant documents
-            retrieval_config = self.config.get('retrieval', {})
-            top_k = retrieval_config.get('top_k', 5)
-            
-            retrieved_docs = self.vector_retriever.search(
-                query_embedding=query_embedding,
-                top_k=top_k
-            )
-            
-            # 5. Build context
-            context, context_metadata = self.context_builder.build_context(
-                retrieved_docs,
-                query=query
-            )
-            
-            # 6. Generate citations
-            citations = self.citation_manager.generate_citations(retrieved_docs)
+            # 3-6. Retrieve relevant documents (best-effort RAG).
+            # Retrieval is optional: if the embedder is unavailable (e.g. the
+            # active provider offers no embeddings endpoint) or the vector index
+            # is empty/missing, answer from the LLM alone with empty context
+            # instead of failing the whole request.
+            retrieved_docs = []
+            context = ""
+            context_metadata = {}
+            citations = []
+            try:
+                # 3. Generate query embedding
+                query_embedding = self.embedder.embed_batch([processed_query])[0]
+
+                # 4. Retrieve relevant documents
+                retrieval_config = self.config.get('retrieval', {})
+                top_k = retrieval_config.get('top_k', 5)
+
+                retrieved_docs = self.vector_retriever.search(
+                    query_embedding=query_embedding,
+                    top_k=top_k
+                )
+
+                # 5. Build context
+                context, context_metadata = self.context_builder.build_context(
+                    retrieved_docs,
+                    query=query
+                )
+
+                # 6. Generate citations
+                citations = self.citation_manager.generate_citations(retrieved_docs)
+            except Exception as retrieval_error:
+                self.logger.warning(
+                    f"Retrieval unavailable, answering without context: {retrieval_error}"
+                )
             
             # 7. Build prompt using PromptBuilder
             prompt = self.prompt_builder.build_prompt(
@@ -424,19 +444,29 @@ class MedicalAssistant:
             Tuple of (response_text, token_usage)
         """
         try:
-            # Generate response
-            response = self.llm.generate_content(prompt)
-            
+            # Generate response via SambaNova (OpenAI-compatible chat completions)
+            resp = self.llm.post(
+                '/chat/completions',
+                json={
+                    'model': self.llm_model,
+                    'messages': [{'role': 'user', 'content': prompt}],
+                    **self.generation_config,
+                },
+            )
+            resp.raise_for_status()
+            data = resp.json()
+
             # Extract text
-            answer = response.text
-            
-            # Extract token usage
+            answer = data['choices'][0]['message']['content']
+
+            # Extract token usage (OpenAI-style usage object)
+            usage = data.get('usage', {})
             token_usage = {
-                'input': getattr(response.usage_metadata, 'prompt_token_count', 0),
-                'output': getattr(response.usage_metadata, 'candidates_token_count', 0),
-                'total': getattr(response.usage_metadata, 'total_token_count', 0)
+                'input': usage.get('prompt_tokens', 0),
+                'output': usage.get('completion_tokens', 0),
+                'total': usage.get('total_tokens', 0),
             }
-            
+
             return answer, token_usage
         
         except Exception as e:

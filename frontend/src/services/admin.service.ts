@@ -87,12 +87,12 @@ const adminService = {
     role?: string
     is_active?: boolean
   }): Promise<UserList> {
-    const response = await api.get<UserList>('/api/v1/admin/users', { params })
+    const response = await api.get<UserList>('/admin/users', { params })
     return response.data
   },
 
   async getUser(userId: number): Promise<UserDetail> {
-    const response = await api.get<UserDetail>(`/api/v1/admin/users/${userId}`)
+    const response = await api.get<UserDetail>(`/admin/users/${userId}`)
     return response.data
   },
 
@@ -105,21 +105,21 @@ const adminService = {
       is_verified?: boolean
     }
   ): Promise<UserDetail> {
-    const response = await api.put<UserDetail>(`/api/v1/admin/users/${userId}`, data)
+    const response = await api.put<UserDetail>(`/admin/users/${userId}`, data)
     return response.data
   },
 
   async deleteUser(userId: number): Promise<void> {
-    await api.delete(`/api/v1/admin/users/${userId}`)
+    await api.delete(`/admin/users/${userId}`)
   },
 
   async getSystemStats(): Promise<SystemStats> {
-    const response = await api.get<SystemStats>('/api/v1/admin/stats')
+    const response = await api.get<SystemStats>('/admin/stats')
     return response.data
   },
 
   async getSystemHealth(): Promise<SystemHealth> {
-    const response = await api.get<SystemHealth>('/api/v1/admin/health')
+    const response = await api.get<SystemHealth>('/admin/health')
     return response.data
   },
 
@@ -130,7 +130,7 @@ const adminService = {
     endpoint?: string
     status_code?: number
   }): Promise<ActivityLogList> {
-    const response = await api.get<ActivityLogList>('/api/v1/admin/logs', { params })
+    const response = await api.get<ActivityLogList>('/admin/logs', { params })
     return response.data
   },
 }

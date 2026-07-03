@@ -39,10 +39,10 @@ class SettingsResponse(BaseModel):
     language: str = "en"
     notifications_enabled: bool = True
     email_notifications: bool = True
-    ai_model: str = "gemini-2.0-flash"
+    ai_model: str = "Meta-Llama-3.3-70B-Instruct"
     retrieval_top_k: int = 5
     chunk_size: int = 512
-    embedding_provider: str = "google"
+    embedding_provider: str = "sambanova"
 
 
 class SettingsUpdateRequest(BaseModel):

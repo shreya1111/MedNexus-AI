@@ -36,7 +36,7 @@ export interface Settings {
 
 const profileService = {
   async getProfile(): Promise<Profile> {
-    const response = await api.get<Profile>('/api/v1/profile')
+    const response = await api.get<Profile>('/profile')
     return response.data
   },
 
@@ -44,7 +44,7 @@ const profileService = {
     full_name?: string
     email?: string
   }): Promise<Profile> {
-    const response = await api.put<Profile>('/api/v1/profile', data)
+    const response = await api.put<Profile>('/profile', data)
     return response.data
   },
 
@@ -52,16 +52,16 @@ const profileService = {
     current_password: string
     new_password: string
   }): Promise<void> {
-    await api.post('/api/v1/profile/password', data)
+    await api.post('/profile/password', data)
   },
 
   async getSettings(): Promise<Settings> {
-    const response = await api.get<Settings>('/api/v1/settings')
+    const response = await api.get<Settings>('/settings')
     return response.data
   },
 
   async updateSettings(settings: Partial<Settings>): Promise<Settings> {
-    const response = await api.put<Settings>('/api/v1/settings', settings)
+    const response = await api.put<Settings>('/settings', settings)
     return response.data
   },
 }
