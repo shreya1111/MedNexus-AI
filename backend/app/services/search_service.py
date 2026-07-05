@@ -150,27 +150,28 @@ class SearchService:
             filters=filters
         )
         
-        # Format results
+        # Format results. The retriever returns the chunk text under the
+        # 'document' key, so use that for content (fall back to 'text').
         formatted_results = [
             {
                 'chunk_id': r.get('chunk_id', ''),
                 'document': r.get('document', ''),
-                'content': r.get('text', ''),
+                'content': r.get('document', '') or r.get('text', ''),
                 'similarity': r.get('similarity', 0.0),
                 'metadata': r.get('metadata', {})
             }
             for r in results
         ]
-        
+
         processing_time = (time.time() - start_time) * 1000
-        
+
         return {
             'query': query,
             'results': formatted_results,
             'total_results': len(formatted_results),
             'processing_time_ms': processing_time
         }
-    
+
     async def hybrid_search(
         self,
         query: str,
@@ -211,20 +212,21 @@ class SearchService:
             filters=filters
         )
         
-        # Format results
+        # Format results. Hybrid results carry the chunk text under 'document'
+        # and a fused 'rrf_score' (falling back to the vector 'similarity').
         formatted_results = [
             {
                 'chunk_id': r.get('chunk_id', ''),
                 'document': r.get('document', ''),
-                'content': r.get('text', ''),
-                'similarity': r.get('score', 0.0),
+                'content': r.get('document', '') or r.get('text', ''),
+                'similarity': r.get('rrf_score', r.get('similarity', r.get('score', 0.0))),
                 'metadata': r.get('metadata', {})
             }
             for r in results
         ]
-        
+
         processing_time = (time.time() - start_time) * 1000
-        
+
         return {
             'query': query,
             'results': formatted_results,

@@ -4,7 +4,7 @@ Section-aware chunker for MedNexus-AI Knowledge Ingestion Framework.
 Splits text by document sections (headers).
 """
 
-from typing import List
+from typing import List, Optional
 from pathlib import Path
 import re
 

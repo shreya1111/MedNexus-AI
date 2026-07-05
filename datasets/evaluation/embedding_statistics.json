@@ -1,0 +1,23 @@
+{
+  "timestamp": "2026-07-05T00:18:56.653669",
+  "summary": {
+    "total_chunks": 11241,
+    "successful": 840,
+    "failed": 0,
+    "cached": 10401,
+    "skipped": 0,
+    "success_rate": 100.0
+  },
+  "performance": {
+    "total_time": 21.951690435409546,
+    "average_time_per_chunk": 0.001952823630941157,
+    "chunks_per_second": 512.0790142825408
+  },
+  "provider": {},
+  "cache": {},
+  "validation": {},
+  "errors": {
+    "validation_errors": 0,
+    "retry_count": 0
+  }
+}

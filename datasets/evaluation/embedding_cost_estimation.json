@@ -1,0 +1,33 @@
+{
+  "timestamp": "2026-07-05T00:18:56.653669",
+  "provider": "unknown",
+  "dimension": 0,
+  "chunks": {
+    "total": 11241,
+    "processed": 840
+  },
+  "tokens": {
+    "estimated_per_chunk": 250,
+    "total_estimated": 210000
+  },
+  "costs": {
+    "api_cost_usd": 0.0,
+    "storage_cost_per_month_usd": 0.0,
+    "total_monthly_usd": 0.0
+  },
+  "storage": {
+    "bytes_per_embedding": 0,
+    "total_bytes": 0,
+    "total_mb": 0.0,
+    "total_gb": 0.0
+  },
+  "performance": {
+    "estimated_indexing_time_seconds": 0.84
+  },
+  "notes": [
+    "API costs are estimates based on average token counts",
+    "Storage costs are monthly recurring costs",
+    "Local models (Sentence Transformers) have no API costs",
+    "Indexing time is approximate and depends on vector database"
+  ]
+}

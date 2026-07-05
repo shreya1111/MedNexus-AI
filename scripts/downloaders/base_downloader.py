@@ -346,13 +346,20 @@ class BaseDownloader(ABC):
                 
                 continue
             
-            # Download file
+            # Download file.
+            # url/output_path are passed explicitly, so exclude them from the
+            # spread of `item` to avoid "got multiple values for keyword
+            # argument 'url'".
+            extra_kwargs = {
+                k: v for k, v in item.items()
+                if k not in ('url', 'output_path')
+            }
             try:
                 result = self.retry_manager.execute(
                     self.download_file,
                     url=url,
                     output_path=output_path,
-                    **item
+                    **extra_kwargs
                 )
                 
                 # Generate and save metadata

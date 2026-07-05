@@ -16,7 +16,14 @@ from fastapi import UploadFile
 
 from app.database.models import User, Document, MedicalReport
 from app.core.config import settings
-from app.core.exceptions import NotFoundError, ServiceError, ValidationError, ExternalServiceError
+from app.core.exceptions import (
+    NotFoundError,
+    ServiceError,
+    ValidationError,
+    ExternalServiceError,
+    RateLimitError,
+    MedNexusException,
+)
 
 
 def _load_processing_stack():
@@ -219,7 +226,34 @@ class ReportsService:
             ).order_by(Document.created_at.desc())
         )
         documents = result.scalars().all()
-        
+
+        # Fetch the user's analyses once and keep only the latest per document,
+        # so the list can show an existing analysis and the UI can offer
+        # "View Analysis" without re-calling the LLM. A document may have several
+        # analysis rows (one per run); ordering desc + first-wins picks the newest.
+        analysis_result = await self.db.execute(
+            select(MedicalReport).where(
+                MedicalReport.user_id == user.id
+            ).order_by(MedicalReport.created_at.desc())
+        )
+        latest_analysis: Dict[int, MedicalReport] = {}
+        for record in analysis_result.scalars().all():
+            doc_id = (record.extra_data or {}).get("document_id")
+            if doc_id is not None and doc_id not in latest_analysis:
+                latest_analysis[doc_id] = record
+
+        def _analysis_for(doc_id: int) -> Optional[Dict[str, Any]]:
+            record = latest_analysis.get(doc_id)
+            if not record or not record.extra_data:
+                return None
+            return {
+                "summary": record.output_text,
+                "findings": record.extra_data.get("findings", []),
+                "recommendations": record.extra_data.get("recommendations", []),
+                "risks": record.extra_data.get("risks", []),
+                "confidence": record.confidence or 0.0,
+            }
+
         return [
             {
                 "id": doc.id,
@@ -229,6 +263,8 @@ class ReportsService:
                 "mime_type": doc.mime_type,
                 "is_processed": doc.is_processed,
                 "processing_status": doc.processing_status,
+                "processing_error": doc.processing_error,
+                "analysis": _analysis_for(doc.id),
                 "created_at": doc.created_at,
                 "updated_at": doc.updated_at
             }
@@ -351,11 +387,30 @@ class ReportsService:
             
             # Get AI analysis
             start_time = datetime.now()
+            # Force the neutral 'medical_qa' template: the prompt is already a
+            # complete analysis instruction, so it must not be re-routed by
+            # keyword (e.g. to the clinical_guidelines template) which would
+            # reframe the report as a guidelines query.
             response = self._get_assistant().ask(
                 query=prompt,
                 conversation_history=[],
-                session_id=f"report_analysis_{report_id}"
+                session_id=f"report_analysis_{report_id}",
+                template_name="medical_qa"
             )
+
+            # If the LLM call itself failed (e.g. upstream rate limit / timeout),
+            # surface a proper error instead of persisting the error text as the
+            # analysis summary and reporting the report as analyzed successfully.
+            error = getattr(response, "error", None)
+            if error:
+                lowered = error.lower()
+                if "429" in error or "too many requests" in lowered or "rate limit" in lowered:
+                    raise RateLimitError(
+                        "The AI service is rate-limited right now. Please wait a "
+                        "few minutes and try analyzing again."
+                    )
+                raise ExternalServiceError(f"AI analysis failed: {error}")
+
             processing_time = (datetime.now() - start_time).total_seconds() * 1000
             
             # Parse response
@@ -388,7 +443,11 @@ class ReportsService:
                 "risks": analysis_result["risks"],
                 "confidence": response.confidence
             }
-        
+
+        except MedNexusException:
+            # Already a typed API error (rate limit, external service, not
+            # found, validation) — propagate it with its own status code.
+            raise
         except Exception as e:
             raise ServiceError(f"Analysis failed: {str(e)}")
     

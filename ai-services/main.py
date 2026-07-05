@@ -12,10 +12,51 @@ from fastapi import FastAPI, HTTPException, UploadFile, File, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+import httpx
 import uvicorn
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
 logger = logging.getLogger("mednexus-ai")
+
+# ─── SambaNova (OpenAI-compatible) LLM client ────────────────────────────────
+SAMBANOVA_API_KEY = os.getenv("SAMBANOVA_API_KEY", "").strip()
+SAMBANOVA_BASE_URL = os.getenv("SAMBANOVA_BASE_URL", "https://api.sambanova.ai/v1").rstrip("/")
+SAMBANOVA_MODEL = os.getenv("SAMBANOVA_MODEL", "Meta-Llama-3.3-70B-Instruct")
+
+MEDICAL_SYSTEM_PROMPT = (
+    "You are MedNexus, a careful medical information assistant. "
+    "Provide accurate, evidence-based health information in clear language. "
+    "Never give a definitive diagnosis or prescription; always recommend consulting a "
+    "licensed healthcare professional, and advise contacting emergency services for emergencies."
+)
+
+
+def sambanova_available() -> bool:
+    return bool(SAMBANOVA_API_KEY)
+
+
+def sambanova_chat(messages: List[Dict[str, str]], temperature: float = 0.3, max_tokens: int = 800) -> str:
+    """Call SambaNova's OpenAI-compatible chat completions endpoint. Raises on failure."""
+    if not SAMBANOVA_API_KEY:
+        raise RuntimeError("SAMBANOVA_API_KEY not configured")
+
+    resp = httpx.post(
+        f"{SAMBANOVA_BASE_URL}/chat/completions",
+        headers={
+            "Authorization": f"Bearer {SAMBANOVA_API_KEY}",
+            "Content-Type": "application/json",
+        },
+        json={
+            "model": SAMBANOVA_MODEL,
+            "messages": messages,
+            "temperature": temperature,
+            "max_tokens": max_tokens,
+        },
+        timeout=60.0,
+    )
+    resp.raise_for_status()
+    data = resp.json()
+    return data["choices"][0]["message"]["content"].strip()
 
 app = FastAPI(
     title="MedNexus AI Services",
@@ -109,44 +150,35 @@ def rule_based_answer(question: str) -> str:
 
 def get_rag_answer(question: str, session_id: str, context: Optional[str] = None) -> tuple[str, float, List[Dict]]:
     """
-    Full RAG pipeline:
-    1. Load SambaNova embeddings
-    2. Query Pinecone/ChromaDB vector store
-    3. Retrieve relevant chunks
-    4. Generate answer via LLM with context
-    Falls back to rule-based if APIs unavailable.
+    RAG pipeline:
+    1. Pull recent conversation history for context
+    2. Generate answer via SambaNova (Llama 3.3 70B) when configured
+    3. Fall back to the rule-based knowledge base if the LLM is unavailable
     """
-    try:
-        sambanova_key = os.getenv("SAMBANOVA_API_KEY", "")
+    history = sessions.get(session_id, [])
 
-        if sambanova_key:
-            # Full LangChain RAG pipeline would go here
-            # For brevity, using rule-based + noting that production would use LangChain
-            logger.info("API keys detected; full RAG pipeline would execute here")
-            # In production:
-            # from langchain_openai import ChatOpenAI, OpenAIEmbeddings
-            # from langchain_community.vectorstores import Pinecone
-            # from langchain.chains import RetrievalQA
-            # from langchain.memory import ConversationBufferWindowMemory
-            # embeddings = OpenAIEmbeddings()
-            # vectorstore = Pinecone.from_existing_index(os.getenv("PINECONE_INDEX"), embeddings)
-            # memory = ConversationBufferWindowMemory(k=5, memory_key="chat_history")
-            # qa_chain = RetrievalQA.from_chain_type(llm=ChatOpenAI(model="gpt-4"), retriever=vectorstore.as_retriever(search_kwargs={"k": 4}), memory=memory)
-            # result = qa_chain({"query": question})
-            # return result["result"], 0.92, []
+    if sambanova_available():
+        try:
+            messages: List[Dict[str, str]] = [{"role": "system", "content": MEDICAL_SYSTEM_PROMPT}]
+            if context:
+                messages.append({"role": "system", "content": f"Relevant context:\n{context}"})
+            # Include recent turns as memory (last 6 messages)
+            for m in history[-6:]:
+                role = "assistant" if m["role"] == "assistant" else "user"
+                messages.append({"role": role, "content": m["content"]})
+            messages.append({"role": "user", "content": question})
 
-        history = sessions.get(session_id, [])
-        history_ctx = "\n".join([f"{m['role'].title()}: {m['content']}" for m in history[-4:]])
-        full_question = f"{history_ctx}\nUser: {question}" if history_ctx else question
+            answer = sambanova_chat(messages)
+            sources = [{"title": "SambaNova Llama 3.3 70B", "relevance": 0.92, "source": SAMBANOVA_MODEL}]
+            return answer, 0.92, sources
+        except Exception as e:
+            logger.error(f"SambaNova call failed, falling back to rule-based: {e}")
 
-        answer = rule_based_answer(full_question)
-        sources = [{"title": "Medical Knowledge Base", "relevance": 0.85, "source": "Internal KB"}]
-        confidence = 0.75
-        return answer, confidence, sources
-
-    except Exception as e:
-        logger.error(f"RAG pipeline error: {e}")
-        return rule_based_answer(question), 0.5, []
+    history_ctx = "\n".join([f"{m['role'].title()}: {m['content']}" for m in history[-4:]])
+    full_question = f"{history_ctx}\nUser: {question}" if history_ctx else question
+    answer = rule_based_answer(full_question)
+    sources = [{"title": "Medical Knowledge Base", "relevance": 0.85, "source": "Internal KB"}]
+    return answer, 0.75, sources
 
 # ─── ML inference (rule-based models, replace with trained sklearn/TF models) ─
 
@@ -235,6 +267,7 @@ async def health():
         "service": "MedNexus AI Services",
         "version": "1.0.0",
         "timestamp": datetime.utcnow().isoformat(),
+        "llm": {"provider": "sambanova", "model": SAMBANOVA_MODEL, "configured": sambanova_available()},
         "capabilities": ["rag_qa", "summarization", "diabetes_prediction", "heart_disease_prediction", "multi_agent"],
     }
 
@@ -260,15 +293,34 @@ async def rag_query(req: QueryRequest):
 
 @app.post("/api/rag/summarize")
 async def summarize_record(req: SummarizeRequest):
-    """Summarize a medical record using AI."""
-    text = req.text or f"Medical record ID: {req.record_id}. Detailed content would be retrieved from the database."
+    """Summarize a medical record using AI (SambaNova when configured)."""
+    text = req.text or f"Medical record ID: {req.record_id}. No text content was provided."
+
+    if sambanova_available():
+        try:
+            summary = sambanova_chat(
+                [
+                    {"role": "system", "content": MEDICAL_SYSTEM_PROMPT},
+                    {
+                        "role": "user",
+                        "content": (
+                            "Summarize the following medical record for a patient. Highlight key findings, "
+                            "abnormal values, diagnoses, medications, and recommended follow-up. "
+                            "Use clear bullet points.\n\n"
+                            f"{text}"
+                        ),
+                    },
+                ],
+                temperature=0.2,
+            )
+            return {"record_id": req.record_id, "summary": summary, "processed_at": datetime.utcnow().isoformat()}
+        except Exception as e:
+            logger.error(f"SambaNova summarize failed, using fallback: {e}")
+
     summary = (
-        f"**AI Summary** (Record: {req.record_id})\n\n"
-        "This medical document has been analyzed. Key findings:\n"
-        "• Document type and date identified\n"
-        "• Key medical values within normal/abnormal ranges noted\n"
-        "• Relevant medical entities extracted\n"
-        "• Follow-up recommendations generated\n\n"
+        f"**Summary** (Record: {req.record_id})\n\n"
+        "This medical document has been received. Key findings would include document type, "
+        "notable medical values, extracted entities, and follow-up recommendations.\n\n"
         "Configure SAMBANOVA_API_KEY to enable full AI summarization powered by SambaNova (Llama 3.3 70B)."
     )
     return {"record_id": req.record_id, "summary": summary, "processed_at": datetime.utcnow().isoformat()}
@@ -338,7 +390,7 @@ async def run_agent(req: AgentRequest):
         agents_used.append("DiagnosisAgent")
         results["diagnosis"] = {
             "agent": "DiagnosisAgent",
-            "analysis": f"Analyzing: '{req.task}'. Differential diagnosis would be generated using clinical NLP models. Configure OpenAI API for full capability.",
+            "analysis": f"Analyzing: '{req.task}'. Differential diagnosis would be generated using clinical NLP models. Configure SAMBANOVA_API_KEY for full capability.",
             "confidence": 0.7,
         }
 
@@ -361,7 +413,18 @@ async def run_agent(req: AgentRequest):
 
     if not agents_used:
         agents_used.append("GeneralAgent")
-        results["general"] = {"analysis": rule_based_answer(req.task)}
+        analysis = rule_based_answer(req.task)
+        if sambanova_available():
+            try:
+                analysis = sambanova_chat(
+                    [
+                        {"role": "system", "content": MEDICAL_SYSTEM_PROMPT},
+                        {"role": "user", "content": req.task},
+                    ]
+                )
+            except Exception as e:
+                logger.error(f"SambaNova agent call failed, using fallback: {e}")
+        results["general"] = {"analysis": analysis}
 
     return {
         "task": req.task,

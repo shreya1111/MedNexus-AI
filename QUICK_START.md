@@ -67,7 +67,7 @@ CLOUDINARY_API_SECRET=your-api-secret
 
 # AI Features (optional - enables full RAG)
 # OPENAI_API_KEY=sk-your-openai-key
-# GEMINI_API_KEY=your-gemini-key
+# SAMBANOVA_API_KEY=your-sambanova-key
 ```
 
 ---
@@ -175,7 +175,7 @@ cp .env.example .env
 ```bash
 cd ai-services
 cp .env.example .env
-# Optional: Add OpenAI/Gemini keys
+# Optional: Add OpenAI/SambaNova keys
 ```
 
 ### Step 3: Start Services (Separate Terminals)

@@ -450,7 +450,7 @@ NEXT_PUBLIC_WS_URL (optional)
 ```bash
 AI_SERVICE_PORT (optional, defaults to 8000)
 OPENAI_API_KEY (optional, for full RAG)
-GEMINI_API_KEY (optional, for full RAG)
+SAMBANOVA_API_KEY (optional, for full RAG)
 PINECONE_API_KEY (optional, for full RAG)
 ```
 

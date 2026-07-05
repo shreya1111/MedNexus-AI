@@ -235,8 +235,9 @@ class IndexBuilder:
             clean_metadata = self._clean_metadata(metadata)
             metadatas.append(clean_metadata)
             
-            # Use chunk text as document
-            documents.append(metadata.get('text', ''))
+            # Use chunk text as document. The embedding record carries `text`
+            # at the top level; fall back to metadata for older files.
+            documents.append(emb_data.get('text') or metadata.get('text', ''))
         
         if ids:
             collection.add(

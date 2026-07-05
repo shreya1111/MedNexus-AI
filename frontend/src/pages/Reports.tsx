@@ -79,21 +79,23 @@ export default function Reports() {
   }
 
   const handleAnalyze = async (report: Report) => {
-    setSelectedReport(report)
-    
     if (report.analysis) {
       // Already analyzed, just show results
+      setSelectedReport(report)
       setIsAnalysisDialogOpen(true)
-    } else {
-      // Analyze first
-      try {
-        await analyzeMutation.mutateAsync(String(report.id))
-        // Refetch to get updated report with analysis
-        await refetch()
-        setIsAnalysisDialogOpen(true)
-      } catch (error) {
-        console.error('Analysis failed:', error)
-      }
+      return
+    }
+
+    // Analyze first. The POST returns the analysis directly; attach it to the
+    // selected report so the dialog can render it. The reports list endpoint
+    // (GET /reports) doesn't include analysis, so relying on refetch() alone
+    // would leave selectedReport.analysis undefined and the dialog body empty.
+    try {
+      const analysis = await analyzeMutation.mutateAsync(String(report.id))
+      setSelectedReport({ ...report, analysis })
+      setIsAnalysisDialogOpen(true)
+    } catch (error) {
+      console.error('Analysis failed:', error)
     }
   }
 

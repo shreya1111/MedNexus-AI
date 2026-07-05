@@ -17,7 +17,7 @@ FastAPI-based AI services for medical Q&A, ML predictions, and multi-agent orche
 
 - Python 3.11+
 - (Optional) OpenAI API key for full RAG
-- (Optional) Gemini API key as alternative
+- (Optional) SambaNova API key as alternative
 - (Optional) Pinecone for vector database
 
 ## Installation
@@ -41,7 +41,7 @@ AI_SERVICE_PORT=8000
 
 # Optional - enables full AI features
 # OPENAI_API_KEY=sk-your-key
-# GEMINI_API_KEY=your-key
+# SAMBANOVA_API_KEY=your-key
 # PINECONE_API_KEY=your-key
 # PINECONE_INDEX=mednexus-medical
 ```
@@ -195,7 +195,7 @@ User Query → Medical Knowledge Base → Rule-Based Response
 User Query → Query Expansion (Multi-Query)
           → Pinecone Vector Search (k=4)
           → Reranking (Cohere/Cross-encoder)
-          → GPT-4/Gemini with Context
+          → SambaNova Llama 3.3 70B with Context
           → Response + Sources + Confidence
 ```
 
@@ -281,7 +281,7 @@ Example:
 
 **Generic AI responses:**
 - Expected behavior without API keys
-- Add `OPENAI_API_KEY` or `GEMINI_API_KEY` to enable full AI
+- Add `OPENAI_API_KEY` or `SAMBANOVA_API_KEY` to enable full AI
 
 **ML predictions fail:**
 - Check input features match required schema

@@ -46,6 +46,7 @@ class EmbeddingResult:
     chunk_id: str
     embedding: Optional[List[float]] = None
     metadata: Optional[EmbeddingMetadata] = None
+    text: Optional[str] = None  # source chunk text, carried through for indexing
     error: Optional[str] = None
     status: str = "pending"  # pending, success, failed, cached
     generation_time: float = 0.0

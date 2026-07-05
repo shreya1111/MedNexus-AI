@@ -249,7 +249,7 @@ This is expected. AI service uses rule-based fallbacks when API keys are missing
 # Add to ai-services/.env or root .env
 OPENAI_API_KEY=sk-your-key
 # OR
-GEMINI_API_KEY=your-key
+SAMBANOVA_API_KEY=your-key
 
 # Uncomment dependencies in ai-services/requirements.txt:
 # langchain>=0.1.0

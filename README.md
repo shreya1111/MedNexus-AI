@@ -44,7 +44,7 @@ cp .env.example .env
 # - JWT_SECRET (min 32 characters)
 # - JWT_REFRESH_SECRET (min 32 characters)
 # - CLOUDINARY credentials (for file uploads)
-# - Optional: REDIS_URL, OpenAI/Gemini API keys
+# - Optional: REDIS_URL, OpenAI/SambaNova API keys
 ```
 
 ### 2. Install Dependencies
@@ -160,7 +160,7 @@ python scripts/train_heart.py
 - **ML Model Integration** — diabetes & heart disease prediction
 - **Extensible Architecture** — ready for LangChain RAG when API keys configured
 
-*Note: Full RAG pipeline with LangChain, Pinecone, and OpenAI/Gemini can be enabled by configuring API keys. Current implementation uses rule-based fallbacks.*
+*Note: Full RAG pipeline with LangChain, Pinecone, and OpenAI/SambaNova can be enabled by configuring API keys. Current implementation uses rule-based fallbacks.*
 
 ### ML Models
 - **Scikit-learn** — diabetes & heart disease classifiers
@@ -243,7 +243,7 @@ PDF Upload → Text Extraction (PyPDF2/Tesseract OCR)
   → Pinecone Vector Store
   → Multi-Query Retriever (3 query variants)
   → Reranking (Cohere/Cross-encoder)
-  → GPT-4 / Gemini with retrieved context
+  → SambaNova Llama 3.3 70B with retrieved context
   → Response with confidence scores + sources
 ```
 

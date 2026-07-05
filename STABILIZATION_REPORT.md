@@ -289,7 +289,7 @@ Example: `2026-06-28 14:30:45 [info]: [req-abc123] GET /api/v1/records`
 ### Optional Features Documented
 
 **AI Services:**
-- Full RAG pipeline can be enabled by setting `OPENAI_API_KEY` or `GEMINI_API_KEY`
+- Full RAG pipeline can be enabled by setting `OPENAI_API_KEY` or `SAMBANOVA_API_KEY`
 - Uncomment LangChain dependencies in requirements.txt
 - Current rule-based system works without any API keys
 

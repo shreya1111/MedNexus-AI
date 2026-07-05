@@ -54,7 +54,8 @@ class AssistantResponse:
     token_usage: Dict[str, int]
     confidence: float = 0.0
     followup_questions: List[str] = None
-    
+    error: Optional[str] = None  # set when generation failed (e.g. LLM/API error)
+
     def to_dict(self) -> Dict[str, Any]:
         """Convert to dictionary."""
         data = asdict(self)
@@ -192,7 +193,8 @@ class MedicalAssistant:
         query: str,
         conversation_history: List[Dict[str, str]] = None,
         session_id: Optional[str] = None,
-        stream: bool = False
+        stream: bool = False,
+        template_name: Optional[str] = None
     ) -> AssistantResponse:
         """
         Ask a question to the medical assistant.
@@ -269,6 +271,7 @@ class MedicalAssistant:
             prompt = self.prompt_builder.build_prompt(
                 query=query,
                 context=context,
+                template_name=template_name,
                 conversation_history=conversation_history
             )
             
@@ -373,7 +376,8 @@ class MedicalAssistant:
                 ),
                 latency_ms=(time.time() - start_time) * 1000,
                 token_usage={'input': 0, 'output': 0},
-                confidence=0.0
+                confidence=0.0,
+                error=str(e)
             )
     
     def _build_prompt(
@@ -470,8 +474,12 @@ class MedicalAssistant:
             return answer, token_usage
         
         except Exception as e:
+            # Re-raise so the caller can distinguish a genuine generation
+            # failure (e.g. upstream 429/timeout) from a real answer. ask()
+            # catches this and records it on AssistantResponse.error instead of
+            # returning the error text as if it were the assistant's answer.
             self.logger.error(f"LLM generation failed: {e}")
-            return f"I encountered an error generating a response: {str(e)}", {'input': 0, 'output': 0, 'total': 0}
+            raise
     
     def _calculate_confidence(
         self,

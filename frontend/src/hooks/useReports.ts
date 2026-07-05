@@ -131,7 +131,7 @@ export function useDeleteReport() {
       // Optimistically update list
       queryClient.setQueryData<Report[]>(reportsKeys.list(), (old) => {
         if (!old) return []
-        return old.filter((report) => report.id !== reportId)
+        return old.filter((report) => String(report.id) !== String(reportId))
       })
 
       // Show loading toast

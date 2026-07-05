@@ -275,6 +275,7 @@ class EmbeddingManager:
                     chunk_id=chunk_id,
                     embedding=cached['embedding'],
                     metadata=EmbeddingMetadata(**cached['metadata']),
+                    text=text,
                     status='cached'
                 )
                 cached_results.append(result)
@@ -355,6 +356,7 @@ class EmbeddingManager:
                         chunk_id=chunk_id,
                         embedding=embedding,
                         metadata=metadata,
+                        text=texts[i],
                         status='success',
                         generation_time=generation_time / len(chunks)
                     )
@@ -465,6 +467,7 @@ class EmbeddingManager:
             data['embeddings'].append({
                 'chunk_id': result.chunk_id,
                 'embedding': result.embedding,
+                'text': result.text,
                 'metadata': result.metadata.to_dict() if result.metadata else None
             })
         

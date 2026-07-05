@@ -76,10 +76,11 @@ api.interceptors.response.use(
     }
 
     // Handle other errors – show user-friendly messages
-    const errorMessage = 
-      error.response?.data?.error || 
-      error.response?.data?.message || 
-      error.message || 
+    const data = error.response?.data as { error?: string; message?: string } | undefined
+    const errorMessage =
+      data?.error ||
+      data?.message ||
+      error.message ||
       'An error occurred'
     return Promise.reject(new Error(errorMessage))
   }

@@ -31,7 +31,14 @@ class CollectionManager:
         
         # ChromaDB configuration
         chromadb_config = config.get('chromadb', {})
-        self.persist_directory = Path(chromadb_config.get('persist_directory', 'storage/chroma_db'))
+        # Resolve a relative persist_directory against the repo root (not the
+        # current working directory) so the CLI (run from the project root) and
+        # the backend (run from backend/) share the SAME ChromaDB directory.
+        persist_directory = Path(chromadb_config.get('persist_directory', 'storage/chroma_db'))
+        if not persist_directory.is_absolute():
+            project_root = Path(__file__).resolve().parent.parent.parent
+            persist_directory = project_root / persist_directory
+        self.persist_directory = persist_directory
         self.collection_name = chromadb_config.get('collection_name', 'medical_knowledge')
         self.distance_metric = chromadb_config.get('distance_metric', 'cosine')
         
@@ -48,14 +55,16 @@ class CollectionManager:
         try:
             import chromadb
             from chromadb.config import Settings
-            
-            settings = Settings(
-                persist_directory=str(self.persist_directory),
-                anonymized_telemetry=False
+
+            # Use PersistentClient so data is written to disk and shared across
+            # processes (CLI indexing + backend search). chromadb.Client(...) is
+            # in-memory/ephemeral in chromadb >=0.4, which silently loses the
+            # index when the process exits.
+            self.client = chromadb.PersistentClient(
+                path=str(self.persist_directory),
+                settings=Settings(anonymized_telemetry=False)
             )
-            
-            self.client = chromadb.Client(settings)
-            
+
             self.logger.info(f"Initialized ChromaDB client at {self.persist_directory}")
             
         except ImportError:

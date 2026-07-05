@@ -33,6 +33,8 @@ class ReportInfo(BaseModel):
     mime_type: str
     is_processed: bool
     processing_status: str
+    processing_error: Optional[str] = None
+    analysis: Optional[ReportAnalysis] = None
     created_at: datetime
     updated_at: datetime
 

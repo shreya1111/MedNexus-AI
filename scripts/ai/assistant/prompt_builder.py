@@ -70,12 +70,15 @@ class PromptBuilder:
         Returns:
             Formatted prompt string
         """
-        # Select template
-        template_name = template_name or self.default_template
-
-        # Detect query type for automatic template selection
-        if not template_name or template_name == 'medical_qa':
-            template_name = self._detect_query_type(query)
+        # Select template. When the caller passes an explicit template_name we
+        # honor it verbatim (e.g. report analysis forces the neutral
+        # 'medical_qa' template). Otherwise fall back to the configured default
+        # and, when that is the auto sentinel ('medical_qa'), pick a template by
+        # query type.
+        if template_name is None:
+            template_name = self.default_template
+            if not template_name or template_name == 'medical_qa':
+                template_name = self._detect_query_type(query)
 
         # When no context was retrieved, fall back to a general-knowledge prompt
         # so the assistant still answers (with disclaimers) instead of refusing.
@@ -100,7 +103,18 @@ class PromptBuilder:
         if conversation_history and template_name == 'conversation_continuation':
             history_text = self._format_conversation_history(conversation_history)
             template_vars['conversation_history'] = history_text
-        
+
+        # The router (_detect_query_type) selects specialized templates
+        # (disease_explanation, drug_information, clinical_guidelines,
+        # medical_definition) that embed a subject variable — disease_name,
+        # drug_name, condition, medical_term — in place of the question. The
+        # caller never extracts that subject, so default any variable the
+        # selected template declares but we haven't supplied to the query text.
+        # Without this, template.format() raised KeyError and every such query
+        # silently fell back to the basic medical_qa template.
+        for var in getattr(template, 'input_variables', []):
+            template_vars.setdefault(var, query)
+
         # Format prompt
         try:
             prompt = self._format_with_system_instruction(

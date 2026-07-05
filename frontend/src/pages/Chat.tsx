@@ -72,7 +72,7 @@ export default function Chat() {
           messages.map((msg, idx) => (
             <ConversationCard
               key={idx}
-              role={msg.role}
+              role={msg.role === 'user' ? 'user' : 'assistant'}
               content={msg.content}
               confidence={msg.metadata?.confidence}
               citations={msg.metadata?.citations?.map(c => c.source)}

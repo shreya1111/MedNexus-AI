@@ -11,14 +11,14 @@ pip install -r requirements.txt
 
 ### 2. Configure Environment
 
-The `.env` file has been created with development defaults. You only need to add your Gemini API key:
+The `.env` file has been created with development defaults. You only need to add your SambaNova API key:
 
 ```bash
 # Edit backend/.env and replace:
-GEMINI_API_KEY=your-gemini-api-key-here
+SAMBANOVA_API_KEY=your-sambanova-api-key-here
 ```
 
-**Get Gemini API Key**: https://makersuite.google.com/app/apikey
+**Get SambaNova API Key**: https://cloud.sambanova.ai/apis
 
 ### 3. Start Backend
 
@@ -74,7 +74,7 @@ These must be set:
 |----------|-------------|---------|
 | `DATABASE_URL` | Database connection | SQLite (dev) |
 | `SECRET_KEY` | JWT signing key | Dev key (change!) |
-| `GEMINI_API_KEY` | Google Gemini API | **YOU MUST ADD** |
+| `SAMBANOVA_API_KEY` | SambaNova API | **YOU MUST ADD** |
 
 ### Optional ✅
 
@@ -98,11 +98,11 @@ These have sensible defaults:
 pip install -r requirements.txt
 ```
 
-### Issue: "Validation error: GEMINI_API_KEY"
+### Issue: "Validation error: SAMBANOVA_API_KEY"
 
 **Solution**: Add your API key to `backend/.env`
 ```env
-GEMINI_API_KEY=your-actual-key
+SAMBANOVA_API_KEY=your-actual-key
 ```
 
 ### Issue: "Database connection failed"

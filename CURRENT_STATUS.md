@@ -63,7 +63,7 @@ ModuleNotFoundError: No module named 'langchain.prompts'
 
 ### Required Packages:
 - `langchain`
-- `langchain-google-genai`
+- `SambaNova (via httpx, OpenAI-compatible)`
 - `chromadb`
 - Plus other AI/ML dependencies from scripts/
 
@@ -75,7 +75,7 @@ ModuleNotFoundError: No module named 'langchain.prompts'
 
 ```bash
 cd backend
-pip install langchain langchain-google-genai chromadb
+pip install langchain chromadb  # SambaNova chat is called via httpx (OpenAI-compatible; no extra package)
 ```
 
 ### 2. Start Backend Server
@@ -116,16 +116,16 @@ Navigate to: `http://localhost:5173`
 Current configuration (working):
 - ✅ **DATABASE_URL**: `sqlite+aiosqlite:///./mednexus.db`
 - ✅ **SECRET_KEY**: Development key (change for production)
-- ✅ **GEMINI_API_KEY**: User's API key set
+- ✅ **SAMBANOVA_API_KEY**: User's API key set
 - ✅ **ALLOWED_ORIGINS**: `http://localhost:3000,http://localhost:5173`
 - ✅ **ALLOWED_EXTENSIONS**: `pdf,txt,md,doc,docx`
 
 ### Security Note
 
-⚠️ The Gemini API key was shared publicly in the conversation:
-`AQ.Ab8RN6KMEA49YymJumkNuyyDK1mojDCGHkPJ9VarhfbL_-hvOA`
+⚠️ A previously committed API key was removed from this document. Never commit real
+keys — keep them only in `.env` (which is git-ignored).
 
-**Recommendation**: Regenerate this API key at https://makersuite.google.com/app/apikey
+**Recommendation**: Rotate any exposed key. Get a SambaNova key at https://cloud.sambanova.ai/apis
 
 ---
 
@@ -148,7 +148,7 @@ Current configuration (working):
 1. **Install Dependencies**
    ```bash
    cd backend
-   pip install langchain langchain-google-genai chromadb
+   pip install langchain chromadb  # SambaNova chat is called via httpx (OpenAI-compatible; no extra package)
    ```
 
 2. **Start Backend**
@@ -194,7 +194,7 @@ Current configuration (working):
 
 - [ ] Switch to PostgreSQL
 - [ ] Generate secure SECRET_KEY
-- [ ] Regenerate GEMINI_API_KEY
+- [ ] Regenerate SAMBANOVA_API_KEY
 - [ ] Configure production CORS origins
 - [ ] Set up CI/CD pipeline
 - [ ] Configure Docker deployment
@@ -296,7 +296,7 @@ mednexus-ai/
 
 2. **API Key Exposed** ⚠️
    - Status: Security concern
-   - Fix: Regenerate Gemini API key
+   - Fix: Regenerate SambaNova API key
    - Priority: High
 
 3. **No Tests** ⚠️
@@ -349,4 +349,4 @@ mednexus-ai/
 
 **Last Updated**: January 2025  
 **Status**: ✅ Configuration Complete | ⏳ Awaiting Dependency Installation  
-**Next Action**: `pip install langchain langchain-google-genai chromadb`
+**Next Action**: `pip install langchain chromadb  # SambaNova chat is called via httpx (OpenAI-compatible; no extra package)`
