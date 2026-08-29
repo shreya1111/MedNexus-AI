@@ -1,14 +1,14 @@
 {
-  "timestamp": "2026-07-05T00:18:56.653669",
+  "timestamp": "2026-07-06T02:15:31.200053",
   "provider": "unknown",
   "dimension": 0,
   "chunks": {
     "total": 11241,
-    "processed": 840
+    "processed": 11241
   },
   "tokens": {
     "estimated_per_chunk": 250,
-    "total_estimated": 210000
+    "total_estimated": 2810250
   },
   "costs": {
     "api_cost_usd": 0.0,
@@ -22,7 +22,7 @@
     "total_gb": 0.0
   },
   "performance": {
-    "estimated_indexing_time_seconds": 0.84
+    "estimated_indexing_time_seconds": 11.24
   },
   "notes": [
     "API costs are estimates based on average token counts",

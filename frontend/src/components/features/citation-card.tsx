@@ -30,11 +30,13 @@ export default function CitationCard({
             </Badge>
           )}
         </div>
-        <Button variant="ghost" size="icon" asChild>
-          <a href="#" target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="h-4 w-4" />
-          </a>
-        </Button>
+        {metadata?.url && (
+          <Button variant="ghost" size="icon" asChild>
+            <a href={metadata.url} target="_blank" rel="noopener noreferrer">
+              <ExternalLink className="h-4 w-4" />
+            </a>
+          </Button>
+        )}
       </CardHeader>
 
       <CardContent>
@@ -69,3 +71,4 @@ export default function CitationCard({
     </Card>
   )
 }
+

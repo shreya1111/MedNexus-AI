@@ -1,0 +1,13 @@
+{
+  "total_documents": 697,
+  "successful_documents": 697,
+  "failed_documents": 0,
+  "skipped_documents": 0,
+  "total_chunks": 11241,
+  "average_chunks_per_document": 16.127690100430417,
+  "average_chunk_size": 849.7310737478872,
+  "median_chunk_size": 893,
+  "largest_chunk": 2000,
+  "smallest_chunk": 72,
+  "total_processing_time": 1.2670128345489502
+}

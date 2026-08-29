@@ -1,3 +1,4 @@
+@'
 """
 Recursive character chunker for MedNexus-AI Knowledge Ingestion Framework.
 
@@ -228,21 +229,52 @@ class RecursiveChunker(BaseChunker):
     ) -> str:
         """
         Get overlap text from current chunk.
-        
+
         Args:
             current_chunk: Current chunk parts
             separator: Separator used
-            
+
         Returns:
-            Overlap text
+            Overlap text, snapped to a word boundary so the next chunk
+            never starts mid-word
         """
         chunk_text = "".join(current_chunk)
         
         if len(chunk_text) <= self.chunk_overlap:
             return chunk_text
         
-        # Take last N characters for overlap
-        return chunk_text[-self.chunk_overlap:]
+        # Take last N characters for overlap, then snap forward to the
+        # next word boundary so we never start mid-word
+        raw_overlap = chunk_text[-self.chunk_overlap:]
+        return self._snap_overlap_to_word_boundary(raw_overlap)
+
+    def _snap_overlap_to_word_boundary(self, text: str) -> str:
+        """
+        Trim a raw character-based overlap slice so it starts at a word
+        boundary instead of mid-word.
+
+        Args:
+            text: Raw overlap text (may start mid-word)
+
+        Returns:
+            Overlap text starting cleanly at a word boundary
+        """
+        if not text:
+            return text
+
+        # Already starts right after whitespace - already clean
+        if text[0] in {' ', '\n', '\t'}:
+            return text.lstrip()
+
+        # Otherwise drop the partial leading word: scan to the first
+        # whitespace and start just after it
+        for i, ch in enumerate(text):
+            if ch in {' ', '\n', '\t'}:
+                return text[i + 1:]
+
+        # No whitespace found at all (one long token) - drop it rather
+        # than emit a fragment
+        return ""
     
     def _split_by_characters(self, text: str) -> List[str]:
         """
@@ -267,3 +299,6 @@ class RecursiveChunker(BaseChunker):
                 break
         
         return chunks
+'@ | Set-Content -Path "scripts\chunkers\recursive_chunker.py" -Encoding utf8
+
+python -c "import ast; ast.parse(open('scripts/chunkers/recursive_chunker.py').read()); print('SYNTAX OK')"

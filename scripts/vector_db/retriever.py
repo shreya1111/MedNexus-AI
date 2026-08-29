@@ -170,7 +170,7 @@ class VectorRetriever:
             distance = distances[i] if i < len(distances) else 0.0
             
             # Convert distance to similarity (cosine: 1 - distance)
-            similarity = 1.0 - distance
+            similarity = max(0.0, 1.0 - distance)
             
             result = {
                 'chunk_id': chunk_id,
