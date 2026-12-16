@@ -16,7 +16,7 @@ export interface DocumentInfo {
 
 export interface DocumentDetail extends DocumentInfo {
   processing_error?: string
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
   checksum?: string
 }
 

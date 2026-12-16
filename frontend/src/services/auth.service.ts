@@ -1,15 +1,16 @@
 import api from './api'
+import { tokenStorage } from '@/lib/token-storage'
 
 export interface LoginRequest {
   email: string
   password: string
 }
 
+/** Self-registration. The server assigns the role; clients cannot choose one. */
 export interface RegisterRequest {
   full_name: string
   email: string
   password: string
-  role: 'patient' | 'doctor' | 'researcher' | 'administrator'
 }
 
 export interface User {
@@ -31,18 +32,9 @@ export interface Token {
   token_type: string
 }
 
-export interface AuthResponse extends Token {
-  user?: User
-}
-
 const authService = {
   async login(data: LoginRequest): Promise<Token> {
     const response = await api.post<Token>('/auth/login', data)
-    
-    // Store tokens
-    localStorage.setItem('access_token', response.data.access_token)
-    localStorage.setItem('refresh_token', response.data.refresh_token)
-    
     return response.data
   },
 
@@ -51,23 +43,16 @@ const authService = {
     return response.data
   },
 
-  async logout(refreshToken: string): Promise<void> {
+  /** Revoke the refresh token on the server, then forget both tokens locally. */
+  async logout(): Promise<void> {
+    const refreshToken = tokenStorage.getRefresh()
     try {
-      await api.post('/auth/logout', { refresh_token: refreshToken })
+      if (refreshToken) {
+        await api.post('/auth/logout', { refresh_token: refreshToken })
+      }
     } finally {
-      localStorage.removeItem('access_token')
-      localStorage.removeItem('refresh_token')
+      tokenStorage.clear()
     }
-  },
-
-  async refreshToken(refreshToken: string): Promise<Token> {
-    const response = await api.post<Token>('/auth/refresh', { refresh_token: refreshToken })
-    
-    // Update stored tokens
-    localStorage.setItem('access_token', response.data.access_token)
-    localStorage.setItem('refresh_token', response.data.refresh_token)
-    
-    return response.data
   },
 
   async getCurrentUser(): Promise<User> {
@@ -81,6 +66,15 @@ const authService = {
 
   async resetPassword(token: string, password: string): Promise<void> {
     await api.post('/auth/reset-password', { token, new_password: password })
+  },
+
+  async verifyEmail(token: string): Promise<void> {
+    await api.post('/auth/verify-email', { token })
+  },
+
+  async resendVerification(): Promise<{ message: string }> {
+    const response = await api.post<{ message: string }>('/auth/resend-verification')
+    return response.data
   },
 }
 

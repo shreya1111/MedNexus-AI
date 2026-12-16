@@ -1,61 +1,46 @@
-# MedNexus-AI Knowledge Ingestion Framework Requirements
-# Python 3.11+
-# Phase 2B: Document Acquisition & Processing
+# MedNexus-AI knowledge base / AI stack (Python 3.11+)
+#
+# Used by scripts/ (ingestion, chunking, embeddings, vector retrieval,
+# medical assistant) and, through it, by the backend's chat, search and
+# document-upload endpoints.
+#
+#   pip install -r requirements-kb.txt
+#
+# Lower bounds are the versions the project was tested with. Use
+# `pip freeze > requirements-kb.lock` after a verified install if you need
+# fully reproducible builds.
 
-# Configuration and Data Handling
-pyyaml>=6.0.1              # YAML configuration parsing
-python-dotenv>=1.0.0        # Environment variable management
+# Configuration
+pyyaml>=6.0
+python-dotenv>=1.0.0
 
-# Phase 2B: HTTP and Download
-requests>=2.31.0            # HTTP library for downloads
-urllib3>=2.0.0              # HTTP client (dependency of requests)
-certifi>=2023.0.0           # SSL certificates
+# Downloading sources
+requests>=2.31.0
+gitpython>=3.1.40
 
-# Phase 2B: Git Operations
-gitpython>=3.1.40           # Git repository cloning
+# Document processing
+pypdf>=4.0.0
+pdfplumber>=0.10.3
+beautifulsoup4>=4.12.0
+lxml>=5.0.0
+markdown>=3.5.0
+chardet>=5.2.0
+ftfy>=6.1.0
+tqdm>=4.66.0
 
-# Phase 2B: PDF Processing
-pypdf>=3.17.0               # PDF reading and text extraction
-pdfplumber>=0.10.3          # Advanced PDF processing (fallback)
+# Embeddings (config/embedding.yaml selects the sentence-transformers provider).
+# On CPU-only hosts install torch from the CPU index to keep the image small:
+#   pip install torch --index-url https://download.pytorch.org/whl/cpu
+sentence-transformers>=3.0.0
+torch>=2.2.0
+numpy>=1.26.0
 
-# Phase 2B: HTML/XML Parsing
-beautifulsoup4>=4.12.0      # HTML/XML parsing
-lxml>=4.9.0                 # XML parser (fast)
+# Vector store
+chromadb>=1.0.0
 
-# Phase 2B: Text Processing
-markdown>=3.5.0             # Markdown processing
-chardet>=5.2.0              # Character encoding detection
-ftfy>=6.1.0                 # Text cleaning and Unicode normalization
+# LLM (SambaNova, OpenAI-compatible API) and prompt templates
+httpx>=0.27.0
+langchain-core>=0.2.0
 
-# Phase 2B: Progress Bars
-tqdm>=4.66.0                # Progress bars for downloads
-
-# Phase 2B: Testing
-pytest>=7.4.0               # Testing framework
-pytest-cov>=4.1.0           # Code coverage for tests
-
-# Note: The following packages are intentionally NOT included in Phase 2B:
-# - langchain (RAG implementation - Phase 2C)
-# - chromadb (Vector storage - Phase 2C)  
-# - sentence-transformers (Embeddings - Phase 2C)
-# - openai (LLM integration - Phase 2C)
-# - tiktoken (Token counting - Phase 2C)
-
-# Phase 2B implements document acquisition and preprocessing only
-# RAG pipeline dependencies will be added in Phase 2C
-
-
-# Phase 2D: Embedding Generation
-sentence-transformers>=2.2.0
-torch>=2.0.0
-httpx>=0.24.0               # SambaNova Cloud API client (OpenAI-compatible)
-numpy>=1.24.0
-
-
-# Phase 3: Vector Retrieval
-chromadb>=0.4.0
-psutil>=5.9.0               # System and process utilities for benchmarking
-
-# Phase 4A: Medical AI Assistant Core
-httpx>=0.24.0               # SambaNova Cloud LLM integration (OpenAI-compatible)
-langchain>=0.1.0            # LangChain framework (if needed for advanced features)
+# System metrics (used by retrieval benchmarks)
+psutil>=5.9.0

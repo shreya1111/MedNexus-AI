@@ -69,12 +69,12 @@ export function useUploadReport() {
       // Invalidate and refetch reports list
       queryClient.invalidateQueries({ queryKey: reportsKeys.list() })
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       // Dismiss loading toast
       toast.dismiss('upload-report')
       
       // Show error toast
-      const message = error?.response?.data?.error || 'Failed to upload report'
+      const message = error.message || 'Failed to upload report'
       toast.error(message)
     },
   })
@@ -102,12 +102,12 @@ export function useAnalyzeReport() {
       // Invalidate report detail to refetch with new analysis
       queryClient.invalidateQueries({ queryKey: reportsKeys.detail(reportId) })
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       // Dismiss loading toast
       toast.dismiss('analyze-report')
       
       // Show error toast
-      const message = error?.response?.data?.error || 'Failed to analyze report'
+      const message = error.message || 'Failed to analyze report'
       toast.error(message)
     },
   })
@@ -146,7 +146,7 @@ export function useDeleteReport() {
       // Show success toast
       toast.success('Report deleted successfully')
     },
-    onError: (error: any, reportId, context) => {
+    onError: (error: Error, reportId, context) => {
       // Dismiss loading toast
       toast.dismiss('delete-report')
       
@@ -156,7 +156,7 @@ export function useDeleteReport() {
       }
 
       // Show error toast
-      const message = error?.response?.data?.error || 'Failed to delete report'
+      const message = error.message || 'Failed to delete report'
       toast.error(message)
     },
     onSettled: () => {

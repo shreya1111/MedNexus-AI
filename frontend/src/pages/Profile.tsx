@@ -1,20 +1,20 @@
 import { useState } from 'react'
+import { toast } from 'sonner'
+import { validatePassword } from '@/lib/validation'
 import { Card, CardHeader, CardTitle, CardContent } from '@/components/ui/card'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { useAuthStore } from '@/stores/auth-store'
 import { useProfile, useUpdateProfile, useChangePassword } from '@/hooks/useProfile'
 import StatCard from '@/components/features/stat-card'
 import { Skeleton } from '@/components/ui/skeleton'
 import ErrorState from '@/components/features/error-state'
-import { MessageSquare, Calendar, HelpCircle, FileText, Activity } from 'lucide-react'
+import { MessageSquare, Calendar, HelpCircle, FileText } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog'
 
 export default function Profile() {
-  const { user } = useAuthStore()
   const { data: profile, isLoading, isError, error, refetch } = useProfile()
   const updateProfileMutation = useUpdateProfile()
   const changePasswordMutation = useChangePassword()
@@ -50,12 +50,13 @@ export default function Profile() {
 
   const handleChangePassword = async () => {
     if (passwordForm.new_password !== passwordForm.confirm_password) {
-      alert('Passwords do not match')
+      toast.error('Passwords do not match')
       return
     }
 
-    if (passwordForm.new_password.length < 8) {
-      alert('Password must be at least 8 characters')
+    const problem = validatePassword(passwordForm.new_password)
+    if (problem) {
+      toast.error(problem)
       return
     }
 

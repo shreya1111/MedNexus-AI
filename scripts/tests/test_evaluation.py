@@ -183,7 +183,7 @@ class TestChunkMetrics:
             max_chunk_size=1500,
             median_chunk_size=1000,
             std_chunk_size=200,
-            avg_chunks_per_doc=10.0,
+            chunks_per_document_avg=10.0,
             avg_tokens=150,
             min_tokens=75,
             max_tokens=225,
@@ -191,14 +191,13 @@ class TestChunkMetrics:
             avg_overlap_percentage=15.0,
             min_overlap_percentage=10.0,
             max_overlap_percentage=20.0,
-            duplicate_chunks=2,
+            exact_duplicates=2,
             duplicate_rate=0.02,
             chunks_with_headers=50,
             chunks_with_lists=30,
             chunks_with_tables=20,
-            tiny_chunks=5,
-            oversized_chunks=3,
-            empty_chunks=0,
+            tiny_chunks_count=5,
+            oversized_chunks_count=3,
             metadata_completeness=1.0,
             evaluation_time_seconds=10.5
         )
@@ -218,7 +217,7 @@ class TestChunkMetrics:
             max_chunk_size=1500,
             median_chunk_size=1000,
             std_chunk_size=200,
-            avg_chunks_per_doc=10.0,
+            chunks_per_document_avg=10.0,
             avg_tokens=150,
             min_tokens=75,
             max_tokens=225,
@@ -226,14 +225,13 @@ class TestChunkMetrics:
             avg_overlap_percentage=15.0,
             min_overlap_percentage=10.0,
             max_overlap_percentage=20.0,
-            duplicate_chunks=2,
+            exact_duplicates=2,
             duplicate_rate=0.02,
             chunks_with_headers=50,
             chunks_with_lists=30,
             chunks_with_tables=20,
-            tiny_chunks=5,
-            oversized_chunks=3,
-            empty_chunks=0,
+            tiny_chunks_count=5,
+            oversized_chunks_count=3,
             metadata_completeness=1.0,
             evaluation_time_seconds=10.5
         )
@@ -287,7 +285,7 @@ class TestQualityScore:
         assert good.grade() == 'B'
         
         fair = QualityScore(
-            overall_score=65.0, chunk_size_score=0.6, metadata_score=0.7,
+            overall_score=75.0, chunk_size_score=0.6, metadata_score=0.7,
             structure_score=0.6, list_score=0.6, table_score=0.6,
             duplicate_score=0.7, overlap_score=0.6, readability_score=0.6,
             density_score=0.6
@@ -295,12 +293,18 @@ class TestQualityScore:
         assert fair.grade() == 'C'
         
         poor = QualityScore(
-            overall_score=50.0, chunk_size_score=0.5, metadata_score=0.5,
+            overall_score=65.0, chunk_size_score=0.5, metadata_score=0.5,
             structure_score=0.5, list_score=0.5, table_score=0.5,
             duplicate_score=0.5, overlap_score=0.5, readability_score=0.5,
             density_score=0.5
         )
         assert poor.grade() == 'D'
+        assert QualityScore(
+            overall_score=40.0, chunk_size_score=0.4, metadata_score=0.4,
+            structure_score=0.4, list_score=0.4, table_score=0.4,
+            duplicate_score=0.4, overlap_score=0.4, readability_score=0.4,
+            density_score=0.4
+        ).grade() == 'F'
 
 
 class TestQualityAnalyzer:
@@ -321,7 +325,7 @@ class TestQualityAnalyzer:
         """Test duplicate detection."""
         metrics = quality_analyzer.analyze(duplicate_chunks)
         
-        assert metrics.duplicate_chunks > 0
+        assert metrics.exact_duplicates + metrics.near_duplicates > 0
         assert metrics.duplicate_rate > 0
     
     def test_quality_score_calculation(self, quality_analyzer, sample_chunks):
@@ -566,7 +570,7 @@ class TestSizeAnalysis:
         
         metrics = quality_analyzer.analyze(tiny_chunks)
         
-        assert metrics.tiny_chunks > 0
+        assert metrics.tiny_chunks_count > 0
     
     def test_oversized_chunk_detection(self, quality_analyzer):
         """Test detection of oversized chunks."""
@@ -580,7 +584,7 @@ class TestSizeAnalysis:
         
         metrics = quality_analyzer.analyze(oversized_chunks)
         
-        assert metrics.oversized_chunks > 0
+        assert metrics.oversized_chunks_count > 0
 
 
 if __name__ == '__main__':

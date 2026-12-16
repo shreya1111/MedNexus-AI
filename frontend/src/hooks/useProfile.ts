@@ -45,8 +45,8 @@ export function useUpdateProfile() {
       // Also invalidate to refetch with new stats
       queryClient.invalidateQueries({ queryKey: profileKeys.profile() })
     },
-    onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Failed to update profile'
+    onError: (error: Error) => {
+      const message = error.message || 'Failed to update profile'
       toast.error(message)
     },
   })
@@ -62,8 +62,8 @@ export function useChangePassword() {
     onSuccess: () => {
       toast.success('Password changed successfully')
     },
-    onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Failed to change password'
+    onError: (error: Error) => {
+      const message = error.message || 'Failed to change password'
       toast.error(message)
     },
   })
@@ -97,7 +97,7 @@ export function useUpdateSettings() {
       const previousSettings = queryClient.getQueryData(profileKeys.settings())
 
       // Optimistically update settings
-      queryClient.setQueryData(profileKeys.settings(), (old: any) => ({
+      queryClient.setQueryData(profileKeys.settings(), (old: Record<string, unknown> | undefined) => ({
         ...old,
         ...newSettings,
       }))
@@ -110,13 +110,13 @@ export function useUpdateSettings() {
       // Update cache with server response
       queryClient.setQueryData(profileKeys.settings(), data)
     },
-    onError: (error: any, newSettings, context) => {
+    onError: (error: Error, newSettings, context) => {
       // Rollback on error
       if (context?.previousSettings) {
         queryClient.setQueryData(profileKeys.settings(), context.previousSettings)
       }
 
-      const message = error?.response?.data?.error || 'Failed to update settings'
+      const message = error.message || 'Failed to update settings'
       toast.error(message)
     },
   })

@@ -1,5 +1,7 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
+import { tokenStorage } from '@/lib/token-storage'
+import { setSessionExpiredHandler } from '@/services/api'
 
 export interface User {
   id: number
@@ -16,58 +18,49 @@ export interface User {
 
 interface AuthState {
   user: User | null
-  accessToken: string | null
-  refreshToken: string | null
   isAuthenticated: boolean
-  
-  // Actions
+
   setUser: (user: User | null) => void
   setTokens: (accessToken: string, refreshToken: string) => void
   clearAuth: () => void
 }
 
+/**
+ * Only the user profile and the "signed in" flag are persisted here. The tokens
+ * themselves are kept by `tokenStorage`, the single source the API client reads,
+ * so they cannot drift apart after a token rotation.
+ */
 export const useAuthStore = create<AuthState>()(
   persist(
     (set) => ({
       user: null,
-      accessToken: null,
-      refreshToken: null,
-      isAuthenticated: false,
+      isAuthenticated: !!tokenStorage.getAccess(),
 
-      setUser: (user) => set({ 
-        user, 
-        isAuthenticated: !!user 
-      }),
-      
+      setUser: (user) => set({ user, isAuthenticated: !!user || !!tokenStorage.getAccess() }),
+
       setTokens: (accessToken, refreshToken) => {
-        set({ 
-          accessToken, 
-          refreshToken,
-          isAuthenticated: true
-        })
-        // Also store in localStorage for API interceptor
-        localStorage.setItem('access_token', accessToken)
-        localStorage.setItem('refresh_token', refreshToken)
+        tokenStorage.set(accessToken, refreshToken)
+        set({ isAuthenticated: true })
       },
-      
+
       clearAuth: () => {
-        set({
-          user: null,
-          accessToken: null,
-          refreshToken: null,
-          isAuthenticated: false,
-        })
-        // Clear from localStorage
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
+        tokenStorage.clear()
+        set({ user: null, isAuthenticated: false })
       },
     }),
     {
       name: 'auth-storage',
-      partialize: (state) => ({
-        user: state.user,
-        isAuthenticated: state.isAuthenticated,
-      }),
-    }
-  )
+      partialize: (state) => ({ user: state.user, isAuthenticated: state.isAuthenticated }),
+      // A persisted "signed in" flag is only valid while tokens still exist.
+      onRehydrateStorage: () => (state) => {
+        if (state && !tokenStorage.getAccess()) {
+          state.user = null
+          state.isAuthenticated = false
+        }
+      },
+    },
+  ),
 )
+
+// When the API client gives up refreshing, drop the in-memory session too.
+setSessionExpiredHandler(() => useAuthStore.getState().clearAuth())

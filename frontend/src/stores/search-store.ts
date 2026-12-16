@@ -13,7 +13,7 @@ interface SearchResult {
   document: string
   content: string
   similarity: number
-  metadata: Record<string, any>
+  metadata: Record<string, unknown>
 }
 
 interface SearchState {

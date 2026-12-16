@@ -213,8 +213,11 @@ class HallucinationChecker:
             return 0.0
         
         # Tokenize (simple word-based)
-        response_words = set(response.lower().split())
-        context_words = set(context.lower().split())
+        # Tokenise on word characters so punctuation ("sugar." vs "sugar")
+        # does not make a grounded answer look unsupported.
+        word_pattern = r"[a-z0-9]+(?:'[a-z]+)?"
+        response_words = set(re.findall(word_pattern, response.lower()))
+        context_words = set(re.findall(word_pattern, context.lower()))
         
         # Remove common words
         common_words = {

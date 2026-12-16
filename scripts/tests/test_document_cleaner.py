@@ -64,7 +64,7 @@ class TestDocumentCleaner:
     def test_unicode_normalization(self, cleaner):
         """Test Unicode normalization."""
         # Test common problematic characters
-        text = "café\u00A0 —test— "it's" …\n"
+        text = "caf\u00e9\u00a0 \u2014test\u2014 \u201cit\u2019s\u201d \u2026\n"
         result = cleaner.clean(text)
         
         # Non-breaking space should be regular space

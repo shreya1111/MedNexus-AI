@@ -19,7 +19,7 @@ export interface Report {
   processing_status: 'pending' | 'processing' | 'completed' | 'failed'
   processing_error?: string
   analysis?: ReportAnalysis
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
   created_at: string
   updated_at: string
 }

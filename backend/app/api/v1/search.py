@@ -4,14 +4,16 @@ Search API endpoints.
 Handles knowledge base search requests.
 """
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.limiter import limiter
 from app.database.session import get_db
 from app.schemas.search import (
     SearchRequest,
     SearchResponse,
-    HybridSearchRequest
+    HybridSearchRequest,
 )
 from app.services.search_service import SearchService
 from app.dependencies.auth import get_current_active_user
@@ -22,104 +24,62 @@ router = APIRouter(prefix="/search", tags=["Search"])
 
 
 @router.post("/vector", response_model=SearchResponse)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def vector_search(
-    request: SearchRequest,
+    request: Request,
+    payload: SearchRequest,
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Perform vector search on knowledge base.
-    
-    Args:
-        request: Search request
-        current_user: Current authenticated user
-        db: Database session
-        
-    Returns:
-        Search results
-    """
-    service = SearchService(db)
-    results = await service.vector_search(
-        query=request.query,
-        top_k=request.top_k,
-        filters=request.filters
+    """Vector search on the knowledge base."""
+    results = await SearchService(db).vector_search(
+        query=payload.query,
+        top_k=payload.top_k,
+        filters=payload.filters,
     )
-    
     return SearchResponse(**results)
 
 
 @router.post("/hybrid", response_model=SearchResponse)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def hybrid_search(
-    request: HybridSearchRequest,
+    request: Request,
+    payload: HybridSearchRequest,
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Perform hybrid search (vector + BM25) on knowledge base.
-    
-    Args:
-        request: Hybrid search request
-        current_user: Current authenticated user
-        db: Database session
-        
-    Returns:
-        Search results
-    """
-    service = SearchService(db)
-    results = await service.hybrid_search(
-        query=request.query,
-        top_k=request.top_k,
-        vector_weight=request.vector_weight,
-        bm25_weight=request.bm25_weight,
-        filters=request.filters
+    """Hybrid (vector + BM25) search on the knowledge base."""
+    results = await SearchService(db).hybrid_search(
+        query=payload.query,
+        top_k=payload.top_k,
+        vector_weight=payload.vector_weight,
+        bm25_weight=payload.bm25_weight,
+        filters=payload.filters,
     )
-    
     return SearchResponse(**results)
 
 
 @router.post("", response_model=SearchResponse)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def search(
-    request: SearchRequest,
+    request: Request,
+    payload: SearchRequest,
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Perform default search (vector) on knowledge base.
-    
-    Args:
-        request: Search request
-        current_user: Current authenticated user
-        db: Database session
-        
-    Returns:
-        Search results
-    """
-    service = SearchService(db)
-    results = await service.vector_search(
-        query=request.query,
-        top_k=request.top_k,
-        filters=request.filters
+    """Default search (vector) on the knowledge base."""
+    results = await SearchService(db).vector_search(
+        query=payload.query,
+        top_k=payload.top_k,
+        filters=payload.filters,
     )
-    
     return SearchResponse(**results)
 
 
 @router.get("/stats")
 async def get_search_stats(
     current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db)
+    db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get search/knowledge base statistics.
-    
-    Args:
-        current_user: Current authenticated user
-        db: Database session
-        
-    Returns:
-        Statistics
-    """
-    service = SearchService(db)
-    stats = await service.get_stats()
-    
-    return stats
+    """Knowledge base statistics."""
+    return await SearchService(db).get_stats()

@@ -52,7 +52,8 @@ function AdminRoute({ children }: { children: React.ReactNode }) {
     return <Navigate to="/login" replace />
   }
   
-  if (user?.role !== 'administrator' && !user?.is_superuser) {
+  // The API authorises admin calls on is_superuser, so the UI must use the same rule.
+  if (!user?.is_superuser) {
     return <Navigate to="/dashboard" replace />
   }
   

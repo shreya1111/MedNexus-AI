@@ -6,10 +6,12 @@ Handles knowledge base document management.
 
 from typing import Optional
 from datetime import datetime
-from fastapi import APIRouter, Depends, File, UploadFile, status, Query
+from fastapi import APIRouter, Depends, File, Request, UploadFile, status, Query
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.limiter import limiter
 from app.database.session import get_db
 from app.schemas.documents import (
     DocumentUploadResponse,
@@ -27,7 +29,9 @@ router = APIRouter(prefix="/documents", tags=["Documents"])
 
 
 @router.post("/upload", response_model=DocumentUploadResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def upload_document(
+    request: Request,
     file: UploadFile = File(...),
     source: Optional[str] = Query(None, description="Document source"),
     current_user: User = Depends(get_current_active_user),
@@ -36,7 +40,7 @@ async def upload_document(
     """
     Upload a document to knowledge base.
     
-    Accepts PDF, TXT, MD, DOC, and DOCX files up to 10MB.
+    Accepts PDF, TXT and MD files up to 10MB (the formats the processing pipeline can read).
     
     Args:
         file: Document file
@@ -210,7 +214,9 @@ async def download_document(
     return FileResponse(
         path=str(file_path),
         filename=original_filename,
-        media_type='application/octet-stream'
+        media_type='application/octet-stream',
+        headers={'X-Content-Type-Options': 'nosniff'},
+        content_disposition_type='attachment',
     )
 
 

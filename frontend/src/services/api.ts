@@ -1,89 +1,112 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios'
+import { tokenStorage } from '@/lib/token-storage'
 
-// Create axios instance with base configuration
+/**
+ * API base URL. Defaults to a same-origin path so the app works behind the
+ * reverse proxy (nginx forwards /api to the backend) and under the Vite dev
+ * server (which proxies /api too). Set VITE_API_URL to call another origin.
+ */
+export const API_BASE_URL: string = import.meta.env.VITE_API_URL || '/api/v1'
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1',
-  headers: {
-    'Content-Type': 'application/json',
-  },
-  timeout: 30000, // 30 seconds
+  baseURL: API_BASE_URL,
+  headers: { 'Content-Type': 'application/json' },
+  timeout: 30000,
 })
 
-// Request interceptor - add auth token
-api.interceptors.request.use(
-  (config: InternalAxiosRequestConfig) => {
-    const token = localStorage.getItem('access_token')
-    if (token && config.headers) {
-      config.headers.Authorization = `Bearer ${token}`
-    }
-    return config
-  },
-  (error: AxiosError) => {
-    return Promise.reject(error)
-  }
-)
+/** Called when the session can no longer be refreshed (set by the auth store). */
+let onSessionExpired: () => void = () => {}
+export function setSessionExpiredHandler(handler: () => void): void {
+  onSessionExpired = handler
+}
 
-// Response interceptor - handle token refresh and errors
+api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
+  const token = tokenStorage.getAccess()
+  if (token && config.headers) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+/**
+ * One refresh at a time.
+ *
+ * Refresh tokens are single-use: the server rotates them and treats a replayed
+ * token as theft (revoking every session). When several requests fail with 401
+ * together they must therefore share one refresh call instead of each sending
+ * the same refresh token.
+ */
+let refreshInFlight: Promise<string> | null = null
+
+async function refreshAccessToken(): Promise<string> {
+  const refreshToken = tokenStorage.getRefresh()
+  if (!refreshToken) throw new Error('No refresh token')
+
+  // Plain axios (not `api`) so this call skips the interceptors below.
+  const response = await axios.post(
+    `${API_BASE_URL}/auth/refresh`,
+    { refresh_token: refreshToken },
+    { headers: { 'Content-Type': 'application/json' }, timeout: 30000 },
+  )
+  const { access_token, refresh_token } = response.data as {
+    access_token: string
+    refresh_token?: string
+  }
+  tokenStorage.set(access_token, refresh_token)
+  return access_token
+}
+
+function getSharedRefresh(): Promise<string> {
+  if (!refreshInFlight) {
+    refreshInFlight = refreshAccessToken().finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+type RetriableConfig = InternalAxiosRequestConfig & { _retry?: boolean }
+
+const AUTH_ENDPOINTS = ['/auth/login', '/auth/register', '/auth/refresh', '/auth/forgot-password', '/auth/reset-password']
+
+function isAuthEndpoint(url?: string): boolean {
+  return !!url && AUTH_ENDPOINTS.some((path) => url.includes(path))
+}
+
+function messageFrom(error: AxiosError): string {
+  const data = error.response?.data as { error?: string; message?: string; detail?: unknown } | undefined
+  if (data?.error) return data.error
+  if (data?.message) return data.message
+  if (typeof data?.detail === 'string') return data.detail
+  if (error.code === 'ECONNABORTED') return 'The request timed out. Please try again.'
+  if (!error.response) return 'Cannot reach the server. Check your connection.'
+  return error.message || 'An error occurred'
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const originalRequest = error.config as InternalAxiosRequestConfig & { _retry?: boolean }
+    const original = error.config as RetriableConfig | undefined
 
-    // If 401 and not already retrying, attempt to refresh token
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true
-
+    // A 401 on an auth endpoint means bad credentials, not an expired session.
+    if (error.response?.status === 401 && original && !original._retry && !isAuthEndpoint(original.url)) {
+      original._retry = true
       try {
-        const refreshToken = localStorage.getItem('refresh_token')
-        if (!refreshToken) {
-          throw new Error('No refresh token')
+        const accessToken = await getSharedRefresh()
+        if (original.headers) original.headers.Authorization = `Bearer ${accessToken}`
+        return api(original)
+      } catch {
+        tokenStorage.clear()
+        onSessionExpired()
+        if (!window.location.pathname.startsWith('/login')) {
+          window.location.assign('/login')
         }
-
-        // Call refresh endpoint
-        const response = await axios.post(
-          `${import.meta.env.VITE_API_URL || 'http://localhost:8000/api/v1'}/auth/refresh`,
-          { refresh_token: refreshToken },
-          {
-            headers: {
-              'Content-Type': 'application/json',
-            },
-          }
-        )
-
-        const { access_token, refresh_token: new_refresh_token } = response.data
-        localStorage.setItem('access_token', access_token)
-        if (new_refresh_token) {
-          localStorage.setItem('refresh_token', new_refresh_token)
-        }
-
-        // Retry original request with new token
-        if (originalRequest.headers) {
-          originalRequest.headers.Authorization = `Bearer ${access_token}`
-        }
-        return api(originalRequest)
-      } catch (refreshError) {
-        // Refresh failed - clear tokens and redirect to login
-        localStorage.removeItem('access_token')
-        localStorage.removeItem('refresh_token')
-        
-        // Only redirect if not already on login page
-        if (!window.location.pathname.includes('/login')) {
-          window.location.href = '/login'
-        }
-        
-        return Promise.reject(refreshError)
+        return Promise.reject(new Error('Your session has expired. Please sign in again.'))
       }
     }
 
-    // Handle other errors – show user-friendly messages
-    const data = error.response?.data as { error?: string; message?: string } | undefined
-    const errorMessage =
-      data?.error ||
-      data?.message ||
-      error.message ||
-      'An error occurred'
-    return Promise.reject(new Error(errorMessage))
-  }
+    return Promise.reject(new Error(messageFrom(error)))
+  },
 )
 
 export default api

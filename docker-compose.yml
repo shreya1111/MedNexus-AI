@@ -1,163 +1,77 @@
-version: '3.9'
+# MedNexus-AI: PostgreSQL + FastAPI backend + nginx-served React app.
+#
+#   cp .env.example .env     # then fill in every value marked REQUIRED
+#   docker compose up -d --build
+#   docker compose exec backend python -m app.cli create-superuser --email you@example.com
+#
+# The app is then at http://localhost:3000 (nginx proxies /api to the backend).
+# Put a TLS-terminating load balancer in front for real deployments.
 
-networks:
-  mednexus-net:
-    driver: bridge
-
-volumes:
-  mongodb_data:
-  redis_data:
-  mlflow_data:
-  prometheus_data:
-  grafana_data:
+name: mednexus
 
 services:
-  # ─── Infrastructure ────────────────────────────────────────
-  mongodb:
-    image: mongo:7.0
-    container_name: mednexus-mongo
+  db:
+    image: postgres:16-alpine
     restart: unless-stopped
     environment:
-      MONGO_INITDB_ROOT_USERNAME: admin
-      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD:-mednexus_secret}
-      MONGO_INITDB_DATABASE: mednexus
+      POSTGRES_USER: mednexus
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: mednexus
     volumes:
-      - mongodb_data:/data/db
-    networks:
-      - mednexus-net
+      - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
-      interval: 30s
-      timeout: 10s
-      retries: 5
-
-  redis:
-    image: redis:7.2-alpine
-    container_name: mednexus-redis
-    restart: unless-stopped
-    command: redis-server --appendonly yes --requirepass ${REDIS_PASSWORD:-redis_secret}
-    volumes:
-      - redis_data:/data
-    networks:
-      - mednexus-net
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 15s
+      test: ["CMD-SHELL", "pg_isready -U mednexus -d mednexus"]
+      interval: 10s
       timeout: 5s
-      retries: 3
+      retries: 10
+    networks: [internal]
 
-  # ─── Application ───────────────────────────────────────────
   backend:
     build:
-      context: ./backend
-      dockerfile: Dockerfile
-    container_name: mednexus-backend
+      context: .
+      dockerfile: backend/Dockerfile
     restart: unless-stopped
-    env_file: .env
-    environment:
-      MONGODB_URI: mongodb://admin:${MONGO_PASSWORD:-mednexus_secret}@mongodb:27017/mednexus?authSource=admin
-      REDIS_URL: redis://:${REDIS_PASSWORD:-redis_secret}@redis:6379
-      NODE_ENV: production
-    ports:
-      - "5000:5000"
     depends_on:
-      mongodb:
+      db:
         condition: service_healthy
-      redis:
-        condition: service_healthy
-    networks:
-      - mednexus-net
+    environment:
+      ENVIRONMENT: production
+      DEBUG: "false"
+      DATABASE_URL: postgresql+asyncpg://mednexus:${POSTGRES_PASSWORD}@db:5432/mednexus
+      AUTO_CREATE_TABLES: "false"            # schema is managed by Alembic (see entrypoint)
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env (python -c "import secrets; print(secrets.token_urlsafe(64))")}
+      ALLOWED_ORIGINS: ${PUBLIC_URL:?Set PUBLIC_URL in .env, e.g. https://app.example.com}
+      # backend / localhost / 127.0.0.1: internal calls and the container health check
+      ALLOWED_HOSTS: ${PUBLIC_HOST:?Set PUBLIC_HOST in .env, e.g. app.example.com},backend,localhost,127.0.0.1
+      FRONTEND_URL: ${PUBLIC_URL}
+      SAMBANOVA_API_KEY: ${SAMBANOVA_API_KEY:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-MedNexus <no-reply@localhost>}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
     volumes:
-      - ./backend/logs:/app/logs
+      - uploads:/data/uploads
+      - vectorstore:/srv/storage            # ChromaDB index + model cache
+      - sessions:/srv/backend/storage/sessions
+    networks: [internal]
 
-  frontend:
+  web:
     build:
       context: ./frontend
-      dockerfile: Dockerfile
-    container_name: mednexus-frontend
     restart: unless-stopped
-    environment:
-      NEXT_PUBLIC_API_URL: http://backend:5000/api/v1
-      NEXT_PUBLIC_AI_URL: http://ai-services:8000
-    ports:
-      - "3000:3000"
     depends_on:
       - backend
-    networks:
-      - mednexus-net
-
-  ai-services:
-    build:
-      context: ./ai-services
-      dockerfile: Dockerfile
-    container_name: mednexus-ai
-    restart: unless-stopped
-    env_file: .env
-    environment:
-      AI_SERVICE_PORT: "8000"
     ports:
-      - "8000:8000"
-    networks:
-      - mednexus-net
+      - "${WEB_PORT:-3000}:8080"
+    networks: [internal]
 
-  # ─── NGINX Reverse Proxy ───────────────────────────────────
-  nginx:
-    image: nginx:1.25-alpine
-    container_name: mednexus-nginx
-    restart: unless-stopped
-    ports:
-      - "80:80"
-    volumes:
-      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
-    depends_on:
-      - frontend
-      - backend
-      - ai-services
-    networks:
-      - mednexus-net
+volumes:
+  pgdata:
+  uploads:
+  vectorstore:
+  sessions:
 
-  # ─── MLOps ─────────────────────────────────────────────────
-  mlflow:
-    image: ghcr.io/mlflow/mlflow:v2.9.2
-    container_name: mednexus-mlflow
-    restart: unless-stopped
-    command: mlflow server --host 0.0.0.0 --port 5001 --backend-store-uri sqlite:///mlflow.db --default-artifact-root /mlflow/artifacts
-    ports:
-      - "5001:5001"
-    volumes:
-      - mlflow_data:/mlflow
-    networks:
-      - mednexus-net
-
-  # ─── Monitoring ────────────────────────────────────────────
-  prometheus:
-    image: prom/prometheus:v2.48.1
-    container_name: mednexus-prometheus
-    restart: unless-stopped
-    command:
-      - --config.file=/etc/prometheus/prometheus.yml
-      - --storage.tsdb.path=/prometheus
-      - --storage.tsdb.retention.time=15d
-    volumes:
-      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-      - prometheus_data:/prometheus
-    ports:
-      - "9090:9090"
-    networks:
-      - mednexus-net
-
-  grafana:
-    image: grafana/grafana:10.2.3
-    container_name: mednexus-grafana
-    restart: unless-stopped
-    environment:
-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
-      GF_USERS_ALLOW_SIGN_UP: "false"
-    volumes:
-      - grafana_data:/var/lib/grafana
-    ports:
-      - "3001:3000"
-    depends_on:
-      - prometheus
-    networks:
-      - mednexus-net
+networks:
+  internal:

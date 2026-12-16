@@ -13,7 +13,7 @@ export interface Message {
 
 export interface Citation {
   content: string
-  metadata: Record<string, any>
+  metadata: Record<string, unknown>
   score: number
   source: string
 }

@@ -11,11 +11,11 @@ import { toast } from 'sonner'
 // Query keys
 export const adminKeys = {
   all: ['admin'] as const,
-  users: (params?: any) => [...adminKeys.all, 'users', params] as const,
+  users: (params?: Record<string, unknown>) => [...adminKeys.all, 'users', params] as const,
   user: (id: number) => [...adminKeys.all, 'user', id] as const,
   stats: () => [...adminKeys.all, 'stats'] as const,
   health: () => [...adminKeys.all, 'health'] as const,
-  logs: (params?: any) => [...adminKeys.all, 'logs', params] as const,
+  logs: (params?: Record<string, unknown>) => [...adminKeys.all, 'logs', params] as const,
 }
 
 /**
@@ -72,8 +72,8 @@ export function useUpdateUser() {
       queryClient.invalidateQueries({ queryKey: adminKeys.users() })
       queryClient.invalidateQueries({ queryKey: adminKeys.user(variables.userId) })
     },
-    onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Failed to update user'
+    onError: (error: Error) => {
+      const message = error.message || 'Failed to update user'
       toast.error(message)
     },
   })
@@ -87,7 +87,7 @@ export function useDeleteUser() {
 
   return useMutation({
     mutationFn: (userId: number) => adminService.deleteUser(userId),
-    onMutate: async (userId) => {
+    onMutate: async () => {
       toast.loading('Deleting user...', { id: 'delete-user' })
     },
     onSuccess: () => {
@@ -98,9 +98,9 @@ export function useDeleteUser() {
       queryClient.invalidateQueries({ queryKey: adminKeys.users() })
       queryClient.invalidateQueries({ queryKey: adminKeys.stats() })
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast.dismiss('delete-user')
-      const message = error?.response?.data?.error || 'Failed to delete user'
+      const message = error.message || 'Failed to delete user'
       toast.error(message)
     },
   })

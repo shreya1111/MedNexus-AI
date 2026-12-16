@@ -1,32 +1,30 @@
-import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
 import { Card, CardHeader, CardTitle, CardDescription, CardContent } from '@/components/ui/card'
+import { useResendVerification, useVerifyEmail } from '@/hooks/useAuth'
+import { useAuthStore } from '@/stores/auth-store'
 
+/**
+ * Landing page for the link in the verification email (/verify-email?token=...).
+ * Without a token it explains the next step and lets a signed-in user request a
+ * new email.
+ */
 export default function EmailVerification() {
-  const [code, setCode] = useState(['', '', '', '', '', ''])
-  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const token = params.get('token')
+  const isAuthenticated = useAuthStore((s) => s.isAuthenticated)
+  const verify = useVerifyEmail()
+  const resend = useResendVerification()
+  const started = useRef(false)
 
-  const handleChange = (index: number, value: string) => {
-    if (value.length > 1) return
-    const newCode = [...code]
-    newCode[index] = value
-    setCode(newCode)
-    
-    // Auto-focus next input
-    if (value && index < 5) {
-      const nextInput = document.getElementById(`code-${index + 1}`)
-      nextInput?.focus()
+  useEffect(() => {
+    // StrictMode runs effects twice in development; a token is single-purpose, so verify once.
+    if (token && !started.current) {
+      started.current = true
+      verify.mutate(token)
     }
-  }
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault()
-    // Placeholder - will connect to backend later
-    console.log('Verify code:', code.join(''))
-    navigate('/dashboard')
-  }
+  }, [token, verify])
 
   return (
     <div className="animate-fade-in">
@@ -34,31 +32,31 @@ export default function EmailVerification() {
         <CardHeader className="text-center">
           <CardTitle className="text-headline-md">Verify your email</CardTitle>
           <CardDescription>
-            Enter the 6-digit code sent to your email.
+            {!token && 'Open the link we emailed you to confirm your address.'}
+            {token && verify.isPending && 'Verifying your email address...'}
+            {token && verify.isSuccess && 'Your email address is verified.'}
+            {token && verify.isError && 'This verification link is invalid or has expired.'}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="space-y-6">
-            <div className="flex gap-2 justify-center">
-              {code.map((digit, index) => (
-                <Input
-                  key={index}
-                  id={`code-${index}`}
-                  type="text"
-                  maxLength={1}
-                  value={digit}
-                  onChange={(e) => handleChange(index, e.target.value)}
-                  className="w-12 h-12 text-center text-headline-md font-mono-data"
-                />
-              ))}
-            </div>
-            <Button type="submit" className="w-full">
-              Verify Email
+        <CardContent className="space-y-3">
+          {verify.isSuccess && (
+            <Button asChild className="w-full">
+              <Link to={isAuthenticated ? '/dashboard' : '/login'}>
+                {isAuthenticated ? 'Go to dashboard' : 'Sign in'}
+              </Link>
             </Button>
-            <Button type="button" variant="ghost" className="w-full">
-              Resend Code
-            </Button>
-          </form>
+          )}
+
+          {(!token || verify.isError) &&
+            (isAuthenticated ? (
+              <Button className="w-full" onClick={() => resend.mutate()} disabled={resend.isPending}>
+                {resend.isPending ? 'Sending...' : 'Send a new verification email'}
+              </Button>
+            ) : (
+              <Button asChild variant="ghost" className="w-full">
+                <Link to="/login">Sign in to request a new email</Link>
+              </Button>
+            ))}
         </CardContent>
       </Card>
     </div>

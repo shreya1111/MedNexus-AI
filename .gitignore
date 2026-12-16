@@ -160,3 +160,23 @@ _test_auth.sh
 *.sqlite
 *.sqlite3
 mednexus.db
+# ============================
+# Added during production hardening
+# ============================
+# Coverage / test output
+.coverage
+htmlcov/
+frontend/coverage/
+# SQLite sidecar files (WAL mode)
+*.db-wal
+*.db-shm
+*.db-journal
+# Exported chat transcripts
+20??-??-??-*.txt
+# Never track virtualenvs, wherever they are
+**/.venv/
+# Local agent settings
+.claude/
+# Runtime data of the backend
+backend/storage/
+backend/logs/

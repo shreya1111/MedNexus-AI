@@ -1,4 +1,6 @@
 import { useState, useRef } from 'react'
+import { toast } from 'sonner'
+import { validateUpload } from '@/lib/validation'
 import { Button } from '@/components/ui/button'
 import { Card } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
@@ -11,19 +13,19 @@ import {
   FileText, 
   Download, 
   Trash2, 
-  Edit2,
   CheckCircle,
-  XCircle,
   Clock,
   Loader2
 } from 'lucide-react'
 import { useDocuments, useUploadDocument, useDeleteDocument, useDownloadDocument, useDocumentStats } from '@/hooks/useDocuments'
 import { formatDistanceToNow } from 'date-fns'
 import StatCard from '@/components/features/stat-card'
+import ConfirmDialog from '@/components/features/confirm-dialog'
 
 export default function Documents() {
   const [page, setPage] = useState(1)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
 
   const { data, isLoading, isError, error, refetch } = useDocuments({ page, page_size: 20 })
   const { data: stats } = useDocumentStats()
@@ -39,23 +41,11 @@ export default function Documents() {
     const file = event.target.files?.[0]
     if (!file) return
 
-    // Validate file type
-    const allowedTypes = [
-      'application/pdf',
-      'text/plain',
-      'text/markdown',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ]
-
-    if (!allowedTypes.includes(file.type)) {
-      alert('Please upload a PDF, TXT, MD, DOC, or DOCX file')
-      return
-    }
-
-    // Validate file size (10MB)
-    if (file.size > 10 * 1024 * 1024) {
-      alert('File size must be less than 10MB')
+    // Validate by extension (browsers report no MIME type for .md) and size.
+    const problem = validateUpload(file)
+    if (problem) {
+      toast.error(problem)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
 
@@ -67,9 +57,15 @@ export default function Documents() {
     }
   }
 
-  const handleDelete = async (documentId: number) => {
-    if (!confirm('Are you sure you want to delete this document?')) return
-    await deleteMutation.mutateAsync(documentId)
+  const handleDelete = (documentId: number) => setPendingDeleteId(documentId)
+
+  const confirmDelete = async () => {
+    if (pendingDeleteId === null) return
+    try {
+      await deleteMutation.mutateAsync(pendingDeleteId)
+    } finally {
+      setPendingDeleteId(null)
+    }
   }
 
   const handleDownload = async (documentId: number, filename: string) => {
@@ -168,7 +164,7 @@ export default function Documents() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.txt,.md,.doc,.docx"
+        accept=".pdf,.txt,.md"
         onChange={handleFileChange}
         className="hidden"
       />
@@ -302,6 +298,17 @@ export default function Documents() {
           )}
         </>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteId !== null}
+        title="Delete document?"
+        description="This permanently removes the document and its processed files."
+        confirmLabel="Delete"
+        destructive
+        isPending={deleteMutation.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   )
 }

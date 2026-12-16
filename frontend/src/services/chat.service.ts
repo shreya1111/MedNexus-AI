@@ -4,7 +4,7 @@ export interface ChatMessage {
   role: 'user' | 'assistant' | 'system'
   content: string
   timestamp?: string
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
 }
 
 export interface ChatRequest {
@@ -20,11 +20,11 @@ export interface ChatResponse {
   followup_questions: string[]
   citations: Array<{
     content: string
-    metadata: Record<string, any>
+    metadata: Record<string, unknown>
     score: number
     source: string
   }>
-  metadata: Record<string, any>
+  metadata: Record<string, unknown>
   latency_ms: number
 }
 
@@ -34,7 +34,7 @@ export interface SessionInfo {
   created_at: string
   last_accessed: string
   is_active: boolean
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
 }
 
 export interface ChatHistory {

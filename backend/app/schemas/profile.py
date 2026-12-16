@@ -4,7 +4,9 @@ Profile and Settings schemas for request/response validation.
 
 from datetime import datetime
 from typing import Optional, Dict, Any
-from pydantic import BaseModel, EmailStr, Field
+from pydantic import BaseModel, EmailStr, Field, field_validator
+
+from app.core.security import validate_password_strength
 
 
 class ProfileResponse(BaseModel):

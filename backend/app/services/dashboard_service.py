@@ -1,188 +1,176 @@
 """
 Dashboard service for analytics and metrics.
+
+All numbers come from the database or the vector store; nothing is estimated.
 """
 
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+import logging
+import sys
+import threading
+import time
 from datetime import datetime, timedelta
-from typing import Dict, Any
 from pathlib import Path
+from typing import Any, Dict, Optional
 
-from app.database.models import User, Session as ChatSession, Conversation as ChatMessage
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.core.clock import utcnow
+from app.core.config import settings
+from app.database.models import Conversation, Session as ChatSession, User
+from app.database.session import check_db
+
+logger = logging.getLogger(__name__)
+
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+_PROCESS_STARTED = time.time()
+
+_collection_manager: Optional[Any] = None
+_collection_failed = False
+_collection_lock = threading.Lock()
 
 
-def _load_vector_db():
+def _knowledge_base_size() -> int:
     """
-    Lazily import the vector DB stack.
+    Number of chunks in the vector store (blocking; run in a worker thread).
 
-    Imported on demand so the heavy AI/vector dependencies (chromadb, etc.)
-    are not required just to start the FastAPI backend.
+    Uses a light-weight collection manager (no embedder), created once.
+    Returns 0 if the vector stack is not installed or has no collection.
     """
-    import sys
-    if str(Path(__file__).parent.parent.parent.parent) not in sys.path:
-        sys.path.append(str(Path(__file__).parent.parent.parent.parent))
-    from scripts.vector_db.collection_manager import CollectionManager
-    from scripts.utils.config_loader import load_yaml_config
-    return CollectionManager, load_yaml_config
+    global _collection_manager, _collection_failed
+    if _collection_failed:
+        return 0
+
+    with _collection_lock:
+        if _collection_manager is None:
+            try:
+                if str(_PROJECT_ROOT) not in sys.path:
+                    sys.path.append(str(_PROJECT_ROOT))
+                from scripts.vector_db.collection_manager import CollectionManager
+                from scripts.utils.config_loader import load_yaml_config
+
+                config = load_yaml_config(_PROJECT_ROOT / "config" / "retrieval.yaml")
+                _collection_manager = CollectionManager(config)
+            except Exception:
+                logger.warning("dashboard_vector_store_unavailable", exc_info=True)
+                _collection_failed = True
+                return 0
+
+    try:
+        return int(_collection_manager.get_or_create_collection().count())
+    except Exception:
+        logger.warning("dashboard_collection_count_failed", exc_info=True)
+        return 0
 
 
 class DashboardService:
     """Dashboard service for analytics."""
-    
+
     def __init__(self, db: AsyncSession):
-        """
-        Initialize dashboard service.
-
-        Args:
-            db: Database session
-        """
         self.db = db
-        self._collection_manager = None
 
-    def _get_collection_manager(self):
-        """Lazily initialize the vector DB collection manager."""
-        if self._collection_manager is None:
-            try:
-                CollectionManager, load_yaml_config = _load_vector_db()
-                retrieval_config = load_yaml_config(Path("config/retrieval.yaml"))
-                self._collection_manager = CollectionManager(retrieval_config)
-            except Exception:
-                # Vector DB is optional for dashboard stats; degrade gracefully
-                self._collection_manager = False  # marker: unavailable
-        return self._collection_manager if self._collection_manager is not False else None
-    
-    async def get_dashboard_stats(self, user_id: int = None) -> Dict[str, Any]:
+    async def get_dashboard_stats(self, user_id: Optional[int] = None) -> Dict[str, Any]:
         """
-        Get dashboard statistics.
-        
+        Dashboard statistics.
+
         Args:
-            user_id: Optional user ID for user-specific stats
-            
-        Returns:
-            Dashboard statistics
+            user_id: restrict to one user; ``None`` aggregates every user.
         """
-        # Get date ranges
-        now = datetime.utcnow()
+        now = utcnow()
         last_7_days = now - timedelta(days=7)
-        last_30_days = now - timedelta(days=30)
-        
-        # Total conversations
-        if user_id:
-            total_conversations = await self.db.scalar(
-                select(func.count(ChatSession.id))
-                .where(ChatSession.user_id == user_id)
+
+        def scoped(stmt, model):
+            return stmt.where(model.user_id == user_id) if user_id is not None else stmt
+
+        total_conversations = await self.db.scalar(
+            scoped(select(func.count(ChatSession.id)), ChatSession)
+        )
+        total_messages = await self.db.scalar(
+            scoped(select(func.count(Conversation.id)), Conversation)
+        )
+        recent_activity = await self.db.scalar(
+            scoped(
+                select(func.count(Conversation.id)).where(Conversation.created_at >= last_7_days),
+                Conversation,
             )
-        else:
-            total_conversations = await self.db.scalar(
-                select(func.count(ChatSession.id))
+        )
+        avg_confidence = await self.db.scalar(
+            scoped(
+                select(func.avg(Conversation.confidence)).where(
+                    Conversation.role == "assistant",
+                    Conversation.confidence.isnot(None),
+                ),
+                Conversation,
             )
-        
-        # Total messages
-        if user_id:
-            total_messages = await self.db.scalar(
-                select(func.count(ChatMessage.id))
-                .join(ChatSession)
-                .where(ChatSession.user_id == user_id)
-            )
-        else:
-            total_messages = await self.db.scalar(
-                select(func.count(ChatMessage.id))
-            )
-        
-        # Knowledge base size
-        try:
-            collection_manager = self._get_collection_manager()
-            if collection_manager:
-                collection = collection_manager.get_or_create_collection()
-                knowledge_base_size = collection.count()
-            else:
-                knowledge_base_size = 0
-        except Exception:
-            knowledge_base_size = 0
-        
-        # Average confidence (from chat metadata)
-        avg_confidence = 0.85  # Placeholder - would calculate from actual data
-        
-        # Recent activity (last 7 days)
-        if user_id:
-            recent_activity = await self.db.scalar(
-                select(func.count(ChatMessage.id))
-                .join(ChatSession)
-                .where(
-                    ChatSession.user_id == user_id,
-                    ChatMessage.created_at >= last_7_days
-                )
-            )
-        else:
-            recent_activity = await self.db.scalar(
-                select(func.count(ChatMessage.id))
-                .where(ChatMessage.created_at >= last_7_days)
-            )
-        
-        # Total users (admin only)
-        if user_id is None:
-            total_users = await self.db.scalar(
-                select(func.count(User.id))
-            )
-        else:
-            total_users = None
-        
+        )
+        total_users = (
+            await self.db.scalar(select(func.count(User.id))) if user_id is None else None
+        )
+
+        knowledge_base_size = await run_in_threadpool(_knowledge_base_size)
+
         return {
-            'total_conversations': total_conversations or 0,
-            'total_messages': total_messages or 0,
-            'knowledge_base_size': knowledge_base_size,
-            'avg_confidence': avg_confidence,
-            'recent_activity_7d': recent_activity or 0,
-            'total_users': total_users,
-            'last_updated': now.isoformat()
+            "total_conversations": total_conversations or 0,
+            "total_messages": total_messages or 0,
+            "knowledge_base_size": knowledge_base_size,
+            "avg_confidence": round(float(avg_confidence), 4) if avg_confidence else 0.0,
+            "recent_activity_7d": recent_activity or 0,
+            "total_users": total_users,
+            "last_updated": now.isoformat(),
         }
-    
-    async def get_usage_trend(
-        self,
-        user_id: int = None,
-        days: int = 7
-    ) -> Dict[str, Any]:
-        """
-        Get usage trend over time.
-        
-        Args:
-            user_id: Optional user ID
-            days: Number of days
-            
-        Returns:
-            Usage trend data
-        """
-        # This would query message counts by day
-        # Placeholder implementation
-        trend_data = []
-        now = datetime.utcnow()
-        
+
+    async def get_usage_trend(self, user_id: Optional[int] = None, days: int = 7) -> Dict[str, Any]:
+        """Per-day conversation and message counts for the last ``days`` days."""
+        today = utcnow().date()
+        start = today - timedelta(days=days - 1)
+        start_dt = datetime(start.year, start.month, start.day)
+
+        def scoped(stmt, model):
+            return stmt.where(model.user_id == user_id) if user_id is not None else stmt
+
+        day_expr_msg = func.date(Conversation.created_at)
+        msg_rows = await self.db.execute(
+            scoped(
+                select(day_expr_msg, func.count(Conversation.id))
+                .where(Conversation.created_at >= start_dt)
+                .group_by(day_expr_msg),
+                Conversation,
+            )
+        )
+        messages = {str(day): count for day, count in msg_rows.all()}
+
+        day_expr_conv = func.date(ChatSession.created_at)
+        conv_rows = await self.db.execute(
+            scoped(
+                select(day_expr_conv, func.count(ChatSession.id))
+                .where(ChatSession.created_at >= start_dt)
+                .group_by(day_expr_conv),
+                ChatSession,
+            )
+        )
+        conversations = {str(day): count for day, count in conv_rows.all()}
+
+        data = []
         for i in range(days):
-            date = now - timedelta(days=i)
-            trend_data.append({
-                'date': date.date().isoformat(),
-                'conversations': 0,  # Would calculate from actual data
-                'messages': 0
-            })
-        
-        return {
-            'days': days,
-            'data': list(reversed(trend_data))
-        }
-    
+            day = (start + timedelta(days=i)).isoformat()
+            data.append(
+                {
+                    "date": day,
+                    "conversations": conversations.get(day, 0),
+                    "messages": messages.get(day, 0),
+                }
+            )
+        return {"days": days, "data": data}
+
     async def get_system_health(self) -> Dict[str, Any]:
-        """
-        Get system health metrics.
-        
-        Returns:
-            System health
-        """
-        # Basic health check
+        """Basic service health (database check is a real query)."""
+        database_ok = await check_db()
         return {
-            'status': 'healthy',
-            'database': 'connected',
-            'vector_db': 'connected',
-            'ai_service': 'available',
-            'uptime_hours': 24,  # Placeholder
-            'last_check': datetime.utcnow().isoformat()
+            "status": "healthy" if database_ok else "unhealthy",
+            "database": "connected" if database_ok else "unavailable",
+            "vector_db": "available" if not _collection_failed else "unavailable",
+            "ai_service": "configured" if settings.SAMBANOVA_API_KEY else "not_configured",
+            "uptime_hours": round((time.time() - _PROCESS_STARTED) / 3600, 2),
+            "last_check": utcnow().isoformat(),
         }

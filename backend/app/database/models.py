@@ -4,8 +4,7 @@ Database models for MedNexus-AI.
 Defines all database tables and relationships.
 """
 
-from datetime import datetime
-from typing import Optional
+from app.core.clock import utcnow
 from sqlalchemy import (
     Boolean, Column, DateTime, Enum, Float, ForeignKey,
     Integer, String, Text, JSON
@@ -52,6 +51,8 @@ class User(Base):
     documents = relationship("Document", back_populates="user", cascade="all, delete-orphan")
     reports = relationship("MedicalReport", back_populates="user", cascade="all, delete-orphan")
     api_usage = relationship("APIUsage", back_populates="user", cascade="all, delete-orphan")
+    settings = relationship("UserSettings", back_populates="user", uselist=False, cascade="all, delete-orphan")
+    refresh_tokens = relationship("RefreshToken", cascade="all, delete-orphan", passive_deletes=True)
 
 
 class Session(Base):
@@ -61,7 +62,7 @@ class Session(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign key
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Session data
     session_id = Column(String(255), unique=True, index=True, nullable=False)
@@ -71,7 +72,7 @@ class Session(Base):
     # Status
     is_active = Column(Boolean, default=True, nullable=False)
     expires_at = Column(DateTime, nullable=True)
-    last_accessed = Column(DateTime, default=datetime.utcnow, nullable=False)
+    last_accessed = Column(DateTime, default=utcnow, nullable=False)
     
     # Relationship
     user = relationship("User", back_populates="sessions")
@@ -85,8 +86,8 @@ class Conversation(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign keys
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
-    session_id = Column(Integer, ForeignKey("sessions.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    session_id = Column(Integer, ForeignKey("sessions.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Message data
     role = Column(String(50), nullable=False)  # user, assistant, system
@@ -110,7 +111,7 @@ class Document(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign key
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Document data
     filename = Column(String(255), nullable=False)
@@ -139,7 +140,7 @@ class MedicalReport(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign key
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Report data
     report_type = Column(String(100), nullable=False)  # analysis, summary
@@ -163,7 +164,7 @@ class APIUsage(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign key
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Request data
     endpoint = Column(String(255), nullable=False, index=True)
@@ -171,7 +172,7 @@ class APIUsage(Base):
     status_code = Column(Integer, nullable=False)
     
     # Performance
-    request_time = Column(DateTime, default=datetime.utcnow, nullable=False, index=True)
+    request_time = Column(DateTime, default=utcnow, nullable=False, index=True)
     response_time_ms = Column(Float, nullable=False)
     
     # Metadata
@@ -193,7 +194,7 @@ class RefreshToken(Base):
     __allow_unmapped__ = True  # Allow legacy SQLAlchemy 1.x style annotations
     
     # Foreign key
-    user_id = Column(Integer, ForeignKey("users.id"), nullable=False, index=True)
+    user_id = Column(Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
     
     # Token data
     token = Column(String(512), unique=True, index=True, nullable=False)
@@ -206,3 +207,18 @@ class RefreshToken(Base):
     # Metadata
     user_agent = Column(String(512), nullable=True)
     ip_address = Column(String(45), nullable=True)
+
+
+class UserSettings(Base):
+    """Per-user preferences (theme, AI parameters, ...)."""
+
+    __tablename__ = "user_settings"
+    __allow_unmapped__ = True
+
+    user_id = Column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False, unique=True, index=True,
+    )
+    data = Column(JSON, nullable=False, default=dict)
+
+    user = relationship("User", back_populates="settings")

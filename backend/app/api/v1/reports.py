@@ -5,9 +5,11 @@ Handles medical report upload, processing, and AI-powered analysis.
 """
 
 from typing import List
-from fastapi import APIRouter, Depends, File, UploadFile, status
+from fastapi import APIRouter, Depends, File, Request, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
+from app.core.limiter import limiter
 from app.database.session import get_db
 from app.schemas.reports import (
     ReportUploadResponse,
@@ -25,7 +27,9 @@ router = APIRouter(prefix="/reports", tags=["Medical Reports"])
 
 
 @router.post("/upload", response_model=ReportUploadResponse, status_code=status.HTTP_201_CREATED)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def upload_report(
+    request: Request,
     file: UploadFile = File(...),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
@@ -33,7 +37,7 @@ async def upload_report(
     """
     Upload a medical report for processing.
     
-    Accepts PDF, TXT, DOC, and DOCX files up to 10MB.
+    Accepts PDF and TXT files up to 10MB.
     
     Args:
         file: Medical report file
@@ -105,7 +109,9 @@ async def get_report(
 
 
 @router.post("/{report_id}/analyze", response_model=ReportAnalysis)
+@limiter.limit(settings.RATE_LIMIT_AI)
 async def analyze_report(
+    request: Request,
     report_id: int,
     include_recommendations: bool = True,
     include_risks: bool = True,

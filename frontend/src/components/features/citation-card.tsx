@@ -4,11 +4,22 @@ import { Button } from '@/components/ui/button'
 import { ExternalLink, ChevronDown } from 'lucide-react'
 import { useState } from 'react'
 
+/** Only http(s) links are rendered; metadata comes from ingested documents and may hold `javascript:` URLs. */
+function safeUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  try {
+    const url = new URL(value)
+    return url.protocol === 'https:' || url.protocol === 'http:' ? url.href : null
+  } catch {
+    return null
+  }
+}
+
 interface CitationCardProps {
   source: string
   excerpt: string
   similarity?: number
-  metadata?: Record<string, any>
+  metadata?: Record<string, unknown>
 }
 
 export default function CitationCard({
@@ -18,6 +29,7 @@ export default function CitationCard({
   metadata,
 }: CitationCardProps) {
   const [isExpanded, setIsExpanded] = useState(false)
+  const link = safeUrl(metadata?.url)
 
   return (
     <Card className="hover:border-primary-container/60">
@@ -30,9 +42,9 @@ export default function CitationCard({
             </Badge>
           )}
         </div>
-        {metadata?.url && (
+        {link && (
           <Button variant="ghost" size="icon" asChild>
-            <a href={metadata.url} target="_blank" rel="noopener noreferrer">
+            <a href={link} target="_blank" rel="noopener noreferrer">
               <ExternalLink className="h-4 w-4" />
             </a>
           </Button>

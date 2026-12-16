@@ -1,4 +1,3 @@
-@'
 """
 Recursive character chunker for MedNexus-AI Knowledge Ingestion Framework.
 
@@ -287,18 +286,17 @@ class RecursiveChunker(BaseChunker):
             List of character-split chunks
         """
         chunks = []
+        # Advance by chunk_size - overlap, always by at least one character, so
+        # the loop terminates and (with overlap=0) covers the whole text. The
+        # previous `start = end - overlap` re-emitted the final chunk forever.
+        step = max(1, self.chunk_size - max(0, self.chunk_overlap))
         start = 0
-        
+
         while start < len(text):
             end = min(start + self.chunk_size, len(text))
             chunks.append(text[start:end])
-            start = end - self.chunk_overlap
-            
-            # Prevent infinite loop
-            if start >= end:
+            if end >= len(text):
                 break
-        
-        return chunks
-'@ | Set-Content -Path "scripts\chunkers\recursive_chunker.py" -Encoding utf8
+            start += step
 
-python -c "import ast; ast.parse(open('scripts/chunkers/recursive_chunker.py').read()); print('SYNTAX OK')"
+        return chunks

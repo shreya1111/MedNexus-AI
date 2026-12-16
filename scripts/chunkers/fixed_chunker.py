@@ -127,16 +127,21 @@ class FixedChunker(BaseChunker):
             if len(chunk.strip()) >= self.minimum_chunk_length:
                 chunks.append(chunk)
 
+            # The last chunk reached the end of the text. Without this check the
+            # overlap step below moved `start` backwards and the final chunk was
+            # emitted again forever.
+            if end >= len(text):
+                break
+
             # Move start position with overlap
-            start = end - self.chunk_overlap
+            next_start = end - self.chunk_overlap
 
             # Snap the new start forward so chunks never begin mid-word
             if self.word_boundary:
-                start = self._snap_start_to_word_boundary(text, start)
+                next_start = self._snap_start_to_word_boundary(text, next_start)
 
-            # Prevent infinite loop
-            if start >= end:
-                start = end
+            # Always make forward progress (overlap >= chunk size would not).
+            start = next_start if next_start > start else end
 
         return chunks
 
@@ -185,4 +190,6 @@ class FixedChunker(BaseChunker):
             if text[i] in {' ', '\n', '\t'}:
                 return i + 1
 
-        return len(text)
+        # No whitespace ahead (e.g. one very long token): keep the original
+        # position instead of jumping to the end, which would drop the rest.
+        return position

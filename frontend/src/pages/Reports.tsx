@@ -1,4 +1,6 @@
 import { useState, useRef } from 'react'
+import { toast } from 'sonner'
+import { validateUpload } from '@/lib/validation'
 import { Card } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import EmptyState from '@/components/features/empty-state'
@@ -7,12 +9,9 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { 
   FileText, 
   Upload, 
-  Download, 
   Trash2, 
   Brain, 
-  Clock, 
   CheckCircle, 
-  XCircle,
   AlertCircle,
   Loader2
 } from 'lucide-react'
@@ -20,6 +19,7 @@ import { useReports, useUploadReport, useDeleteReport, useAnalyzeReport } from '
 import { Report } from '@/services/reports.service'
 import { formatDistanceToNow } from 'date-fns'
 import { Badge } from '@/components/ui/badge'
+import ConfirmDialog from '@/components/features/confirm-dialog'
 import {
   Dialog,
   DialogContent,
@@ -32,6 +32,7 @@ export default function Reports() {
   const [selectedReport, setSelectedReport] = useState<Report | null>(null)
   const [isAnalysisDialogOpen, setIsAnalysisDialogOpen] = useState(false)
   const fileInputRef = useRef<HTMLInputElement>(null)
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null)
 
   const { data: reports, isLoading, isError, error, refetch } = useReports()
   const uploadMutation = useUploadReport()
@@ -46,22 +47,11 @@ export default function Reports() {
     const file = event.target.files?.[0]
     if (!file) return
 
-    // Validate file type
-    const allowedTypes = [
-      'application/pdf',
-      'text/plain',
-      'application/msword',
-      'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    ]
-
-    if (!allowedTypes.includes(file.type)) {
-      alert('Please upload a PDF, TXT, DOC, or DOCX file')
-      return
-    }
-
-    // Validate file size (10MB)
-    if (file.size > 10 * 1024 * 1024) {
-      alert('File size must be less than 10MB')
+    // Reports accept PDF and plain text (the formats the pipeline can read).
+    const problem = validateUpload(file, ['.pdf', '.txt'])
+    if (problem) {
+      toast.error(problem)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       return
     }
 
@@ -73,9 +63,15 @@ export default function Reports() {
     }
   }
 
-  const handleDelete = async (reportId: number) => {
-    if (!confirm('Are you sure you want to delete this report?')) return
-    await deleteMutation.mutateAsync(String(reportId))
+  const handleDelete = (reportId: number) => setPendingDeleteId(reportId)
+
+  const confirmDelete = async () => {
+    if (pendingDeleteId === null) return
+    try {
+      await deleteMutation.mutateAsync(String(pendingDeleteId))
+    } finally {
+      setPendingDeleteId(null)
+    }
   }
 
   const handleAnalyze = async (report: Report) => {
@@ -96,19 +92,6 @@ export default function Reports() {
       setIsAnalysisDialogOpen(true)
     } catch (error) {
       console.error('Analysis failed:', error)
-    }
-  }
-
-  const getStatusIcon = (status: string) => {
-    switch (status) {
-      case 'completed':
-        return <CheckCircle className="h-4 w-4 text-success" />
-      case 'failed':
-        return <XCircle className="h-4 w-4 text-destructive" />
-      case 'processing':
-        return <Loader2 className="h-4 w-4 text-primary animate-spin" />
-      default:
-        return <Clock className="h-4 w-4 text-muted-foreground" />
     }
   }
 
@@ -198,7 +181,7 @@ export default function Reports() {
       <input
         ref={fileInputRef}
         type="file"
-        accept=".pdf,.txt,.doc,.docx"
+        accept=".pdf,.txt"
         onChange={handleFileChange}
         className="hidden"
       />
@@ -372,6 +355,17 @@ export default function Reports() {
           )}
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={pendingDeleteId !== null}
+        title="Delete report?"
+        description="This permanently removes the report and its analysis."
+        confirmLabel="Delete"
+        destructive
+        isPending={deleteMutation.isPending}
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   )
 }

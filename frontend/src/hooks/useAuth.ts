@@ -1,39 +1,36 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
-import authService, { LoginRequest, RegisterRequest, User } from '@/services/auth.service'
+import authService from '@/services/auth.service'
 import { useAuthStore } from '@/stores/auth-store'
 import { useNotificationStore } from '@/stores/notification-store'
 
 export function useLogin() {
   const navigate = useNavigate()
-  const { setUser, setTokens } = useAuthStore()
+  const { setUser, setTokens, clearAuth } = useAuthStore()
   const { addNotification } = useNotificationStore()
   const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: authService.login,
     onSuccess: async (data) => {
-      // Store tokens
       setTokens(data.access_token, data.refresh_token)
-      
-      // Fetch user data
+
       try {
         const user = await authService.getCurrentUser()
         setUser(user)
         queryClient.setQueryData(['currentUser'], user)
-        
         addNotification({
           type: 'success',
           title: 'Welcome back!',
           description: 'You have successfully logged in.',
         })
-        
         navigate('/dashboard')
-      } catch (error) {
+      } catch {
+        clearAuth()
         addNotification({
           type: 'error',
           title: 'Login failed',
-          description: 'Failed to fetch user data.',
+          description: 'Could not load your account. Please try again.',
         })
       }
     },
@@ -56,8 +53,8 @@ export function useRegister() {
     onSuccess: () => {
       addNotification({
         type: 'success',
-        title: 'Registration successful',
-        description: 'Please log in with your credentials.',
+        title: 'Account created',
+        description: 'We sent a verification link to your email. You can sign in now.',
       })
       navigate('/login')
     },
@@ -73,16 +70,12 @@ export function useRegister() {
 
 export function useLogout() {
   const navigate = useNavigate()
-  const { clearAuth, refreshToken } = useAuthStore()
+  const { clearAuth } = useAuthStore()
   const { addNotification } = useNotificationStore()
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: async () => {
-      if (refreshToken) {
-        await authService.logout(refreshToken)
-      }
-    },
+    mutationFn: authService.logout,
     onSettled: () => {
       clearAuth()
       queryClient.clear()
@@ -103,7 +96,7 @@ export function useCurrentUser() {
     queryKey: ['currentUser'],
     queryFn: authService.getCurrentUser,
     enabled: isAuthenticated && !user,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 5 * 60 * 1000,
     retry: 1,
   })
 }
@@ -116,14 +109,14 @@ export function useForgotPassword() {
     onSuccess: () => {
       addNotification({
         type: 'success',
-        title: 'Email sent',
-        description: 'Check your email for password reset instructions.',
+        title: 'Check your email',
+        description: 'If an account exists for that address, a reset link is on its way.',
       })
     },
     onError: (error: Error) => {
       addNotification({
         type: 'error',
-        title: 'Failed to send email',
+        title: 'Could not send the email',
         description: error.message,
       })
     },
@@ -140,8 +133,8 @@ export function useResetPassword() {
     onSuccess: () => {
       addNotification({
         type: 'success',
-        title: 'Password reset',
-        description: 'Your password has been reset. Please log in.',
+        title: 'Password updated',
+        description: 'Your password has been reset. Please sign in.',
       })
       navigate('/login')
     },
@@ -151,6 +144,33 @@ export function useResetPassword() {
         title: 'Password reset failed',
         description: error.message,
       })
+    },
+  })
+}
+
+export function useVerifyEmail() {
+  const queryClient = useQueryClient()
+  const { setUser, user } = useAuthStore()
+
+  return useMutation({
+    mutationFn: authService.verifyEmail,
+    onSuccess: () => {
+      if (user) setUser({ ...user, is_verified: true })
+      queryClient.invalidateQueries({ queryKey: ['currentUser'] })
+    },
+  })
+}
+
+export function useResendVerification() {
+  const { addNotification } = useNotificationStore()
+
+  return useMutation({
+    mutationFn: authService.resendVerification,
+    onSuccess: (data) => {
+      addNotification({ type: 'success', title: 'Verification email', description: data.message })
+    },
+    onError: (error: Error) => {
+      addNotification({ type: 'error', title: 'Could not send the email', description: error.message })
     },
   })
 }

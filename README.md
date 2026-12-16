@@ -1,322 +1,107 @@
-# MedNexus AI 🏥🤖
+# MedNexus AI
 
-> Production-grade AI-powered healthcare platform demonstrating Full Stack Engineering, AI/RAG, ML, MLOps, and DevOps.
+A medical information assistant: chat with a retrieval-augmented (RAG) assistant, search a
+medical knowledge base, upload and analyse medical reports, and manage users.
 
-![TypeScript](https://img.shields.io/badge/TypeScript-5.3-blue)
-![Next.js](https://img.shields.io/badge/Next.js-15-black)
-![Python](https://img.shields.io/badge/Python-3.11-yellow)
-![Docker](https://img.shields.io/badge/Docker-Compose-blue)
+> **Not a medical device.** MedNexus provides general health information and AI-generated
+> summaries. It does not diagnose, prescribe, or replace a clinician. AI output can be wrong.
 
----
-
-## 🏗️ Architecture
+## Architecture
 
 ```
-mednexus-ai/
-├── frontend/          # Next.js 15 + TypeScript + Tailwind + React Query
-├── backend/           # Express + TypeScript + MongoDB + Redis + JWT
-├── ai-services/       # FastAPI + Medical Q&A + ML Predictions (Python)
-├── ml-models/         # Scikit-learn ML models + MLOps
-├── infra/             # NGINX + Prometheus + Grafana configs
-├── docs/              # Architecture, API, deployment guides
-└── .github/workflows/ # GitHub Actions CI/CD pipeline
+frontend/    React 18 + Vite + TypeScript SPA (Tailwind, Radix UI, React Query, Zustand)
+backend/     FastAPI + SQLAlchemy (async) + Alembic: auth, chat, search, reports, documents, admin
+scripts/     RAG pipeline: ingestion, chunking, embeddings, ChromaDB retrieval, medical assistant
+config/      YAML configuration for the RAG pipeline (retrieval, embeddings, assistant)
+datasets/    Source documents and processed chunks (generated, git-ignored)
+storage/     ChromaDB index and chat sessions (generated, git-ignored)
+docs/        Design documents, phase notes, deployment guide
+prototypes/  Experimental code that is NOT deployed (see prototypes/README.md)
 ```
 
-## ⚡ Quick Start
+Request flow: browser → nginx (static files, `/api` proxy) → FastAPI → PostgreSQL, plus
+ChromaDB (local) for retrieval and the SambaNova API for LLM answers.
 
-### Prerequisites
-- **Node.js 20+**
-- **Python 3.11+**  
-- **Docker & Docker Compose**
-- **MongoDB** (or use Docker)
-- **Redis** (optional - graceful degradation)
+Embeddings are computed locally with sentence-transformers (see `config/embedding.yaml`).
+Only the chat/analysis LLM calls leave the server.
 
-### 1. Clone & Configure
+## Quick start (development)
+
+Requirements: Python 3.11, Node 20.
+
 ```bash
-git clone https://github.com/your-username/mednexus-ai.git
-cd mednexus-ai
-
-# Copy environment template
-cp .env.example .env
-
-# Edit .env and add required values:
-# - MONGODB_URI
-# - JWT_SECRET (min 32 characters)
-# - JWT_REFRESH_SECRET (min 32 characters)
-# - CLOUDINARY credentials (for file uploads)
-# - Optional: REDIS_URL, OpenAI/SambaNova API keys
-```
-
-### 2. Install Dependencies
-
-**Backend:**
-```bash
+# Backend
 cd backend
-npm install
-```
+python -m venv .venv && source .venv/bin/activate          # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+pip install -r ../requirements-kb.txt                      # optional: chat, search, report analysis
+cp .env.example .env                                       # then set SECRET_KEY (see the file)
+python -m app.cli create-superuser --email you@example.com # first admin account
+uvicorn app.main:app --reload                              # http://localhost:8000/docs
 
-**Frontend:**
-```bash
+# Frontend (second terminal)
 cd frontend
-npm install
+npm ci
+npm run dev                                                # http://localhost:3000 (proxies /api)
 ```
 
-**AI Services:**
-```bash
-cd ai-services
-pip install -r requirements.txt
-```
+Without `requirements-kb.txt` the API still starts; the AI endpoints answer `503`.
+Without `SAMBANOVA_API_KEY` chat and report analysis answer `503`.
+Without `SMTP_HOST` no email is sent; in development the message, including its link,
+is written to the log.
 
-### 3. Run with Docker (Recommended)
-
-```bash
-# Build and start all services
-docker compose up -d
-
-# Check service status
-docker compose ps
-
-# View logs
-docker compose logs -f
-```
-
-**Services:**
-| Service | URL | Purpose |
-|---------|-----|---------|
-| Frontend | http://localhost:3000 | Next.js web application |
-| Backend API | http://localhost:5000 | REST API |
-| AI Services | http://localhost:8000 | ML predictions & Q&A |
-| NGINX | http://localhost | Reverse proxy |
-| MongoDB | localhost:27017 | Database |
-| Redis | localhost:6379 | Cache & sessions |
-| MLflow | http://localhost:5001 | ML experiment tracking |
-| Prometheus | http://localhost:9090 | Metrics |
-| Grafana | http://localhost:3001 | Dashboards |
-
-### 4. Run Individually (Development)
-
-**Backend:**
-```bash
-cd backend && npm install && npm run dev
-```
-
-**Frontend:**
-```bash
-cd frontend && npm install && npm run dev
-```
-
-**AI Services:**
-```bash
-cd ai-services && pip install -r requirements.txt && python main.py
-```
-
-**ML Training:**
-```bash
-cd ml-models && pip install -r requirements.txt
-python scripts/train_diabetes.py
-python scripts/train_heart.py
-```
-
----
-
-## 🔑 Demo Credentials
-
-| Role | Email | Password |
-|------|-------|----------|
-| Admin | admin@mednexus.ai | Admin@1234 |
-| Doctor | doctor@mednexus.ai | Doctor@1234 |
-| Patient | patient@mednexus.ai | Patient@1234 |
-
-> Seed the database: `cd backend && npm run seed` (after configuring MONGODB_URI)
-
----
-
-## 🛠️ Tech Stack
-
-### Frontend
-- **Next.js 15** (App Router, Server Components)
-- **TypeScript** — end-to-end type safety
-- **Tailwind CSS** — utility-first styling
-- **TanStack Query** — server state management + caching
-- **Zustand** — lightweight client state
-- **React Hook Form + Zod** — type-safe form validation
-- **Recharts** — analytics dashboards
-
-### Backend
-- **Express.js + TypeScript** — RESTful API v1
-- **MongoDB + Mongoose** — primary database with indexes
-- **Redis (IORedis)** — caching + session store
-- **JWT** (access + refresh token rotation)
-- **Zod** — request validation
-- **Winston** — structured logging
-- **Socket.io** — real-time WebSocket events
-- **Helmet + CORS + Rate Limiting** — security hardening
-- **Cloudinary** — medical file storage
-- **Multer** — multipart file uploads
-
-### AI Services
-- **FastAPI** — async Python REST API
-- **Medical Knowledge Base** — rule-based Q&A system
-- **ML Model Integration** — diabetes & heart disease prediction
-- **Extensible Architecture** — ready for LangChain RAG when API keys configured
-
-*Note: Full RAG pipeline with LangChain, Pinecone, and OpenAI/SambaNova can be enabled by configuring API keys. Current implementation uses rule-based fallbacks.*
-
-### ML Models
-- **Scikit-learn** — diabetes & heart disease classifiers
-- **Feature engineering** — clinical feature transforms
-- **Cross-validation** — 5-fold CV with F1/AUC metrics
-- **MLflow** — experiment tracking + model registry
-- **DVC** — dataset versioning
-- **Evidently AI** — data drift monitoring
-
-### DevOps
-- **Docker + Docker Compose** — full-stack containerization
-- **NGINX** — reverse proxy, rate limiting, SSL termination
-- **GitHub Actions** — lint → test → build → deploy pipeline
-- **Prometheus + Grafana** — metrics & dashboards
-
-### Deployment
-- **Frontend** → Vercel
-- **Backend** → Railway
-- **Database** → MongoDB Atlas
-- **Vector DB** → Pinecone
-- **AI Services** → Railway / GCP Cloud Run
-
----
-
-## 📡 API Reference
-
-### Authentication
-```
-POST /api/v1/auth/register     — Create account
-POST /api/v1/auth/login        — Get tokens
-POST /api/v1/auth/refresh      — Rotate refresh token
-POST /api/v1/auth/logout       — Invalidate token
-GET  /api/v1/auth/me           — Current user
-PUT  /api/v1/auth/me           — Update profile
-PUT  /api/v1/auth/me/password  — Change password
-```
-
-### Medical Records
-```
-GET    /api/v1/records         — List (paginated, filterable)
-GET    /api/v1/records/search  — Full-text search
-GET    /api/v1/records/:id     — Get by ID
-POST   /api/v1/records         — Create (with file upload)
-PUT    /api/v1/records/:id     — Update
-DELETE /api/v1/records/:id     — Delete + Cloudinary cleanup
-```
-
-### Appointments
-```
-GET /api/v1/appointments           — List (role-scoped)
-POST /api/v1/appointments          — Book appointment
-PUT /api/v1/appointments/:id/status  — Update status (doctor)
-PUT /api/v1/appointments/:id/cancel  — Cancel
-```
-
-### Analytics
-```
-GET /api/v1/analytics/dashboard  — KPIs + charts (doctor/admin)
-```
-
-### AI Services (port 8000)
-```
-POST /api/rag/query      — Medical Q&A with RAG
-POST /api/rag/summarize  — AI summarization of records
-POST /api/rag/upload     — Upload PDF to vector store
-POST /api/ml/predict/diabetes  — Diabetes risk
-POST /api/ml/predict/heart     — Heart disease risk
-POST /api/agents/run     — Multi-agent orchestration
-```
-
----
-
-## 🤖 AI Architecture
-
-### RAG Pipeline
-```
-PDF Upload → Text Extraction (PyPDF2/Tesseract OCR)
-  → RecursiveCharacterTextSplitter (1000 tokens, 200 overlap)
-  → OpenAI/HuggingFace Embeddings
-  → Pinecone Vector Store
-  → Multi-Query Retriever (3 query variants)
-  → Reranking (Cohere/Cross-encoder)
-  → SambaNova Llama 3.3 70B with retrieved context
-  → Response with confidence scores + sources
-```
-
-### Multi-Agent System (LangGraph)
-```
-User Query → Supervisor Agent
-  ├── DiagnosisAgent    — Clinical NLP + differential diagnosis
-  ├── DrugInteractionAgent — FDA database checks
-  └── ResearchAgent     — PubMed/Cochrane evidence retrieval
-        ↓
-  Consolidated medical response
-```
-
-### ML Models
-| Model | Algorithm | F1 Score | AUC |
-|-------|-----------|----------|-----|
-| Diabetes Prediction | LogisticRegression (Pipeline) | 0.91 | 0.98 |
-| Heart Disease | RandomForestClassifier | 0.86 | 0.95 |
-
----
-
-## 🔐 Security
-
-- JWT access tokens (15m) + refresh tokens (7d) with rotation
-- bcrypt password hashing (12 rounds)
-- Helmet.js security headers
-- CORS with allowlist
-- Express rate limiting (20 auth/15min, 200 general/15min)
-- NGINX rate limiting zones
-- Input validation with Zod
-- File type + size validation
-- Role-based access control (patient/doctor/admin)
-- Environment variables — never committed secrets
-
----
-
-## 📊 MLOps Pipeline
-
-```
-Data (DVC versioned) → Training (scikit-learn)
-  → Experiment Tracking (MLflow)
-  → Model Registry (MLflow)
-  → Drift Monitoring (Evidently AI)
-  → Auto-retraining trigger on drift > 30%
-  → Model Cards generated automatically
-```
-
----
-
-## 🧪 Testing
+## Tests and checks
 
 ```bash
-# Backend unit + integration tests
-cd backend && npm test
-
-# Run with coverage
-cd backend && npm test -- --coverage
-
-# AI services syntax check
-python -m py_compile ai-services/main.py
-
-# ML model validation
-cd ml-models && python scripts/train_diabetes.py
+cd backend  && pytest                       # API tests (104)
+pytest scripts/tests                        # RAG pipeline tests (from the repo root)
+cd frontend && npm run lint && npm test && npm run build
 ```
 
-**Test Coverage:**
-- JWT utilities — 7 tests
-- Pagination — 9 tests
-- API integration — 14 tests
-- Total: **30 tests, 100% passing**
+CI (`.github/workflows/ci-cd.yml`) runs all of the above, migrations, `pip-audit`,
+`npm audit` and a secret scan.
 
----
+## Configuration
 
-## 📄 License
+All backend settings are environment variables; `backend/.env.example` documents each one.
+Production refuses to start unless:
 
-MIT — Built by Shreya Srivastava as a production-grade portfolio project.
+- `SECRET_KEY` is a random value of at least 32 characters
+- `DEBUG` is off, `ALLOWED_ORIGINS` and `ALLOWED_HOSTS` are explicit
+- `DATABASE_URL` points to PostgreSQL
+
+Schema changes are managed with Alembic (`alembic upgrade head`). Set
+`AUTO_CREATE_TABLES=false` in production.
+
+## Deployment
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the production checklist, a container-free
+setup (systemd + nginx), backups and operations notes.
+
+## Security model
+
+- Passwords: bcrypt, minimum 8 characters with a letter and a digit.
+- Sessions: 30-minute access tokens and 7-day single-use refresh tokens. Reusing a rotated
+  refresh token revokes every session of that user. Password change/reset and account
+  deactivation also revoke sessions.
+- Authorization: every document, report and chat session is scoped to its owner. Admin
+  endpoints require `is_superuser`, which can only be granted from the CLI.
+- Self-registration always creates a `patient`; roles are changed by an administrator.
+- Uploads (PDF, TXT, MD up to 10 MB) are validated by extension **and** file signature,
+  stored under random names, and served back as attachments.
+- Rate limits on login, registration, refresh, password reset and every AI endpoint.
+- Tokens are stored in the browser's `localStorage`. The nginx configuration sets a strict
+  Content-Security-Policy to limit XSS; moving the refresh token to an HttpOnly cookie is the
+  next hardening step.
+
+## Known limitations
+
+- The AI answers come from an LLM and a small curated knowledge base; they are not verified
+  medical advice.
+- The knowledge base index (`storage/chroma_db`) is built with the CLI (`python scripts/cli/main.py`)
+  and is not shipped in the repository.
+- One API worker per container: the embedding model and vector index are loaded per process.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

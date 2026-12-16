@@ -3,7 +3,7 @@ import api from './api'
 export interface SearchRequest {
   query: string
   top_k?: number
-  filters?: Record<string, any>
+  filters?: Record<string, unknown>
 }
 
 export interface HybridSearchRequest extends SearchRequest {
@@ -16,7 +16,7 @@ export interface SearchResult {
   document: string
   content: string
   similarity: number
-  metadata: Record<string, any>
+  metadata: Record<string, unknown>
 }
 
 export interface SearchResponse {

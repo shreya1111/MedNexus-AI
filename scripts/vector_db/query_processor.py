@@ -72,17 +72,13 @@ class QueryProcessor:
     
     def _expand_abbreviations(self, query: str) -> str:
         """Expand medical abbreviations."""
-        words = query.split()
-        expanded = []
-        
-        for word in words:
-            # Check if word is an abbreviation
-            if word in self.abbreviations:
-                expanded.append(self.abbreviations[word])
-            else:
-                expanded.append(word)
-        
-        return ' '.join(expanded)
+        # Match whole words so trailing punctuation ("What is dm?") does not
+        # prevent the abbreviation from being recognised.
+        return re.sub(
+            r"[\w'-]+",
+            lambda m: self.abbreviations.get(m.group(0), m.group(0)),
+            query,
+        )
     
     def validate(self, query: str) -> bool:
         """

@@ -80,9 +80,9 @@ export function useUploadDocument() {
       queryClient.invalidateQueries({ queryKey: documentsKeys.lists() })
       queryClient.invalidateQueries({ queryKey: documentsKeys.stats() })
     },
-    onError: (error: any) => {
+    onError: (error: Error) => {
       toast.dismiss('upload-document')
-      const message = error?.response?.data?.error || 'Failed to upload document'
+      const message = error.message || 'Failed to upload document'
       toast.error(message)
     },
   })
@@ -104,8 +104,8 @@ export function useRenameDocument() {
       queryClient.invalidateQueries({ queryKey: documentsKeys.lists() })
       queryClient.invalidateQueries({ queryKey: documentsKeys.detail(data.id) })
     },
-    onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Failed to rename document'
+    onError: (error: Error) => {
+      const message = error.message || 'Failed to rename document'
       toast.error(message)
     },
   })
@@ -134,8 +134,8 @@ export function useDownloadDocument() {
     onSuccess: (data) => {
       toast.success(`Downloading ${data.filename}`)
     },
-    onError: (error: any) => {
-      const message = error?.response?.data?.error || 'Failed to download document'
+    onError: (error: Error) => {
+      const message = error.message || 'Failed to download document'
       toast.error(message)
     },
   })
@@ -157,11 +157,11 @@ export function useDeleteDocument() {
       const previousDocuments = queryClient.getQueryData(documentsKeys.lists())
 
       // Optimistically update lists
-      queryClient.setQueriesData({ queryKey: documentsKeys.lists() }, (old: any) => {
+      queryClient.setQueriesData({ queryKey: documentsKeys.lists() }, (old: { documents: DocumentInfo[]; total: number } | undefined) => {
         if (!old) return old
         return {
           ...old,
-          documents: old.documents.filter((doc: DocumentInfo) => doc.id !== documentId),
+          documents: old.documents.filter((doc) => doc.id !== documentId),
           total: old.total - 1,
         }
       })
@@ -174,7 +174,7 @@ export function useDeleteDocument() {
       toast.dismiss('delete-document')
       toast.success('Document deleted successfully')
     },
-    onError: (error: any, documentId, context) => {
+    onError: (error: Error, documentId, context) => {
       toast.dismiss('delete-document')
       
       // Rollback on error
@@ -182,7 +182,7 @@ export function useDeleteDocument() {
         queryClient.setQueryData(documentsKeys.lists(), context.previousDocuments)
       }
 
-      const message = error?.response?.data?.error || 'Failed to delete document'
+      const message = error.message || 'Failed to delete document'
       toast.error(message)
     },
     onSettled: () => {

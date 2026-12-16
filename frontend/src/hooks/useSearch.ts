@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import searchService, { SearchRequest, HybridSearchRequest } from '@/services/search.service'
 import { useSearchStore } from '@/stores/search-store'
 import { useNotificationStore } from '@/stores/notification-store'
@@ -6,7 +6,6 @@ import { useNotificationStore } from '@/stores/notification-store'
 export function useSearch() {
   const { setResults, setIsSearching, addToHistory } = useSearchStore()
   const { addNotification } = useNotificationStore()
-  const queryClient = useQueryClient()
 
   return useMutation({
     mutationFn: (data: SearchRequest) => searchService.search(data),

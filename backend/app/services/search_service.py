@@ -1,16 +1,32 @@
 """
 Search service for knowledge base retrieval.
 
-Integrates with the RAG retrieval engine.
+Integrates with the RAG retrieval engine. The retrieval stack (Chroma
+collection, embedder, retrievers) is expensive to build, so it is created once
+per process and shared. Blocking calls run in a worker thread so they do not
+stall the event loop.
 """
 
+import logging
 import sys
+import threading
 import time
 from pathlib import Path
-from typing import List, Dict, Any
-from sqlalchemy.ext.asyncio import AsyncSession
+from types import SimpleNamespace
+from typing import Any, Dict, Optional
 
-from app.core.exceptions import NotFoundError, ValidationError, ExternalServiceError
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.concurrency import run_in_threadpool
+
+from app.core.exceptions import ExternalServiceError
+
+logger = logging.getLogger(__name__)
+
+# Repo root: backend/app/services/search_service.py -> parents[3]
+_PROJECT_ROOT = Path(__file__).resolve().parents[3]
+
+_stack: Optional[SimpleNamespace] = None
+_stack_lock = threading.Lock()
 
 
 def _load_retrieval_stack():
@@ -19,12 +35,11 @@ def _load_retrieval_stack():
 
     Imported on demand so the heavy AI/vector dependencies (chromadb,
     sentence-transformers, etc.) are not required just to start the FastAPI
-    backend. They are only needed when a search endpoint is actually invoked.
+    backend.
 
-    Raises ExternalServiceError (503) if the optional AI stack is not
-    installed, so the endpoint returns a handled error instead of a 500.
+    Raises ExternalServiceError (503) if the optional AI stack is not installed.
     """
-    project_root = str(Path(__file__).parent.parent.parent.parent)
+    project_root = str(_PROJECT_ROOT)
     if project_root not in sys.path:
         sys.path.append(project_root)
     try:
@@ -35,142 +50,168 @@ def _load_retrieval_stack():
         from scripts.embeddings.provider_factory import ProviderFactory
         from scripts.utils.config_loader import load_yaml_config
     except ImportError as e:
+        logger.error("retrieval_stack_import_failed: %s", e)
         raise ExternalServiceError(
-            "Knowledge search is unavailable: required AI dependencies are not installed",
-            details={"reason": str(e)}
+            "Knowledge search is unavailable: required AI dependencies are not installed"
         )
     return (
         CollectionManager, VectorRetriever, HybridRetriever,
-        QueryProcessor, ProviderFactory, load_yaml_config
+        QueryProcessor, ProviderFactory, load_yaml_config,
     )
+
+
+def _get_stack() -> SimpleNamespace:
+    """Build the retrieval stack once and reuse it (thread-safe)."""
+    global _stack
+    if _stack is not None:
+        return _stack
+
+    with _stack_lock:
+        if _stack is not None:
+            return _stack
+        try:
+            (
+                CollectionManager, VectorRetriever, HybridRetriever,
+                QueryProcessor, ProviderFactory, load_yaml_config,
+            ) = _load_retrieval_stack()
+
+            config_dir = _PROJECT_ROOT / "config"
+            retrieval_config = load_yaml_config(config_dir / "retrieval.yaml")
+            embedding_config = load_yaml_config(config_dir / "embedding.yaml")
+
+            collection_manager = CollectionManager(retrieval_config)
+            collection_manager.get_or_create_collection()
+
+            query_processor = QueryProcessor(retrieval_config)
+
+            provider_config = embedding_config.get("provider", {})
+            active_provider = provider_config.get("active", "sentence-transformers")
+            provider_settings = provider_config.get(active_provider, {})
+            embedder = ProviderFactory.create_embedder(active_provider, provider_settings)
+            embedder.initialize()
+
+            vector_retriever = VectorRetriever(retrieval_config, collection_manager)
+            # HybridRetriever wraps a VectorRetriever; with no BM25 retriever it
+            # degrades to vector-only search.
+            hybrid_retriever = HybridRetriever(retrieval_config, vector_retriever)
+
+            _stack = SimpleNamespace(
+                collection_manager=collection_manager,
+                query_processor=query_processor,
+                embedder=embedder,
+                vector_retriever=vector_retriever,
+                hybrid_retriever=hybrid_retriever,
+            )
+        except ExternalServiceError:
+            raise
+        except Exception:
+            logger.exception("retrieval_stack_init_failed")
+            raise ExternalServiceError(
+                "Knowledge search is unavailable: failed to initialize retrieval stack"
+            )
+    return _stack
+
+
+def reset_retrieval_stack() -> None:
+    """Drop the cached stack (used by tests and after re-indexing)."""
+    global _stack
+    with _stack_lock:
+        _stack = None
 
 
 class SearchService:
     """Search service for knowledge base retrieval."""
 
     def __init__(self, db: AsyncSession):
-        """
-        Initialize search service.
-
-        Args:
-            db: Database session
-        """
         self.db = db
-        self._initialized = False
-        self.collection_manager = None
-        self.query_processor = None
-        self.embedder = None
-        self.vector_retriever = None
-        self.hybrid_retriever = None
 
-    def _initialize_retrieval(self):
-        """Initialize retrieval components lazily."""
-        if self._initialized:
-            return
-        try:
-            (
-                CollectionManager, VectorRetriever, HybridRetriever,
-                QueryProcessor, ProviderFactory, load_yaml_config
-            ) = _load_retrieval_stack()
+    # ------------------------------------------------------------------ #
+    # Synchronous implementations (run in a worker thread)
+    # ------------------------------------------------------------------ #
+    @staticmethod
+    def _embed(stack: SimpleNamespace, query: str):
+        processed = stack.query_processor.process(query)
+        return processed, stack.embedder.embed_batch([processed])[0]
 
-            # Load configs (anchored to repo root, not the backend CWD)
-            config_dir = Path(__file__).resolve().parents[3] / "config"
-            retrieval_config = load_yaml_config(config_dir / "retrieval.yaml")
-            embedding_config = load_yaml_config(config_dir / "embedding.yaml")
+    def _vector_search_sync(self, query, top_k, filters) -> Dict[str, Any]:
+        stack = _get_stack()
+        start = time.time()
+        _, embedding = self._embed(stack, query)
 
-            # Initialize collection manager
-            self.collection_manager = CollectionManager(retrieval_config)
-            self.collection_manager.get_or_create_collection()
+        results = stack.vector_retriever.search(
+            query_embedding=embedding, top_k=top_k, filters=filters
+        )
 
-            # Initialize query processor
-            self.query_processor = QueryProcessor(retrieval_config)
+        # The retriever returns the chunk text under the 'document' key.
+        formatted = [
+            {
+                "chunk_id": r.get("chunk_id", ""),
+                "document": r.get("document", ""),
+                "content": r.get("document", "") or r.get("text", ""),
+                "similarity": r.get("similarity", 0.0),
+                "metadata": r.get("metadata", {}),
+            }
+            for r in results
+        ]
+        return {
+            "query": query,
+            "results": formatted,
+            "total_results": len(formatted),
+            "processing_time_ms": (time.time() - start) * 1000,
+        }
 
-            # Initialize embedder
-            provider_config = embedding_config.get('provider', {})
-            active_provider = provider_config.get('active', 'sentence-transformers')
-            provider_settings = provider_config.get(active_provider, {})
+    def _hybrid_search_sync(self, query, top_k, vector_weight, bm25_weight, filters) -> Dict[str, Any]:
+        stack = _get_stack()
+        start = time.time()
+        processed, embedding = self._embed(stack, query)
 
-            self.embedder = ProviderFactory.create_embedder(
-                active_provider,
-                provider_settings
-            )
-            self.embedder.initialize()
+        # Fusion weights are configured on the retriever from retrieval.yaml;
+        # HybridRetriever.search() does not accept them per call.
+        results = stack.hybrid_retriever.search(
+            query_embedding=embedding,
+            query_text=processed,
+            top_k=top_k,
+            filters=filters,
+        )
 
-            # Initialize retrievers
-            self.vector_retriever = VectorRetriever(
-                retrieval_config,
-                self.collection_manager
-            )
+        formatted = [
+            {
+                "chunk_id": r.get("chunk_id", ""),
+                "document": r.get("document", ""),
+                "content": r.get("document", "") or r.get("text", ""),
+                "similarity": r.get("rrf_score", r.get("similarity", r.get("score", 0.0))),
+                "metadata": r.get("metadata", {}),
+            }
+            for r in results
+        ]
+        return {
+            "query": query,
+            "results": formatted,
+            "total_results": len(formatted),
+            "processing_time_ms": (time.time() - start) * 1000,
+            "weights": {"vector": vector_weight, "bm25": bm25_weight},
+        }
 
-            # HybridRetriever wraps a VectorRetriever (not the CollectionManager);
-            # with no BM25 retriever it degrades to vector-only search.
-            self.hybrid_retriever = HybridRetriever(
-                retrieval_config,
-                self.vector_retriever
-            )
-            self._initialized = True
-        except ExternalServiceError:
-            raise  # re-raise our own 503 error
-        except Exception as e:
-            raise ExternalServiceError(
-                "Knowledge search is unavailable: failed to initialize retrieval stack",
-                details={"reason": str(e)}
-            )
-    
+    def _stats_sync(self) -> Dict[str, Any]:
+        stack = _get_stack()
+        collection = stack.collection_manager.get_or_create_collection()
+        return {
+            "total_documents": collection.count(),
+            "collection_name": stack.collection_manager.collection_name,
+            "embedding_dimension": stack.embedder.get_dimension(),
+        }
+
+    # ------------------------------------------------------------------ #
+    # Public async API
+    # ------------------------------------------------------------------ #
     async def vector_search(
         self,
         query: str,
         top_k: int = 5,
-        filters: Dict[str, Any] = None
+        filters: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Perform vector search.
-        
-        Args:
-            query: Search query
-            top_k: Number of results
-            filters: Optional filters
-            
-        Returns:
-            Search results
-        """
-        self._initialize_retrieval()
-        start_time = time.time()
-
-        # Process query
-        processed_query = self.query_processor.process(query)
-
-        # Generate embedding
-        query_embedding = self.embedder.embed_batch([processed_query])[0]
-
-        # Search
-        results = self.vector_retriever.search(
-            query_embedding=query_embedding,
-            top_k=top_k,
-            filters=filters
-        )
-        
-        # Format results. The retriever returns the chunk text under the
-        # 'document' key, so use that for content (fall back to 'text').
-        formatted_results = [
-            {
-                'chunk_id': r.get('chunk_id', ''),
-                'document': r.get('document', ''),
-                'content': r.get('document', '') or r.get('text', ''),
-                'similarity': r.get('similarity', 0.0),
-                'metadata': r.get('metadata', {})
-            }
-            for r in results
-        ]
-
-        processing_time = (time.time() - start_time) * 1000
-
-        return {
-            'query': query,
-            'results': formatted_results,
-            'total_results': len(formatted_results),
-            'processing_time_ms': processing_time
-        }
+        """Vector search."""
+        return await run_in_threadpool(self._vector_search_sync, query, top_k, filters)
 
     async def hybrid_search(
         self,
@@ -178,82 +219,13 @@ class SearchService:
         top_k: int = 5,
         vector_weight: float = 0.7,
         bm25_weight: float = 0.3,
-        filters: Dict[str, Any] = None
+        filters: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
-        """
-        Perform hybrid search (vector + BM25).
-        
-        Args:
-            query: Search query
-            top_k: Number of results
-            vector_weight: Weight for vector search
-            bm25_weight: Weight for BM25
-            filters: Optional filters
-            
-        Returns:
-            Search results
-        """
-        self._initialize_retrieval()
-        start_time = time.time()
-
-        # Process query
-        processed_query = self.query_processor.process(query)
-
-        # Generate embedding
-        query_embedding = self.embedder.embed_batch([processed_query])[0]
-
-        # Hybrid search. Fusion weights are configured on the retriever from
-        # retrieval.yaml; HybridRetriever.search() does not accept them as
-        # kwargs, so pass only the supported arguments.
-        results = self.hybrid_retriever.search(
-            query_embedding=query_embedding,
-            query_text=processed_query,
-            top_k=top_k,
-            filters=filters
+        """Hybrid (vector + BM25) search."""
+        return await run_in_threadpool(
+            self._hybrid_search_sync, query, top_k, vector_weight, bm25_weight, filters
         )
-        
-        # Format results. Hybrid results carry the chunk text under 'document'
-        # and a fused 'rrf_score' (falling back to the vector 'similarity').
-        formatted_results = [
-            {
-                'chunk_id': r.get('chunk_id', ''),
-                'document': r.get('document', ''),
-                'content': r.get('document', '') or r.get('text', ''),
-                'similarity': r.get('rrf_score', r.get('similarity', r.get('score', 0.0))),
-                'metadata': r.get('metadata', {})
-            }
-            for r in results
-        ]
 
-        processing_time = (time.time() - start_time) * 1000
-
-        return {
-            'query': query,
-            'results': formatted_results,
-            'total_results': len(formatted_results),
-            'processing_time_ms': processing_time,
-            'weights': {
-                'vector': vector_weight,
-                'bm25': bm25_weight
-            }
-        }
-    
     async def get_stats(self) -> Dict[str, Any]:
-        """
-        Get search/knowledge base statistics.
-        
-        Returns:
-            Statistics
-        """
-        self._initialize_retrieval()
-        # Get collection stats
-        collection = self.collection_manager.get_or_create_collection()
-        total_chunks = collection.count()
-
-        return {
-            'total_documents': total_chunks,
-            'collection_name': self.collection_manager.collection_name,
-            # CollectionManager exposes no dimension attribute; read it from the
-            # active embedder instead.
-            'embedding_dimension': self.embedder.get_dimension()
-        }
+        """Knowledge base statistics."""
+        return await run_in_threadpool(self._stats_sync)

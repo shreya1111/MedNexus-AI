@@ -290,10 +290,10 @@ class TestSearchCache:
         
         cache.clear()
         
-        assert cache.get('hash1') is None
-        assert cache.get('hash2') is None
         assert cache.hits == 0
         assert cache.misses == 0
+        assert cache.get('hash1') is None
+        assert cache.get('hash2') is None
 
 
 class TestBM25Retriever:
@@ -698,10 +698,37 @@ class TestRetrievalBenchmark:
         assert p95 == 5.0
 
 
+def patch_chromadb(test_func):
+    """
+    Run a test with a mocked ``chromadb`` package.
+
+    CollectionManager imports chromadb lazily inside a method, so there is no
+    module attribute to patch; the mock is installed in ``sys.modules`` instead
+    and passed to the test as its last argument.
+    """
+    import functools
+    import sys
+
+    import inspect
+
+    @functools.wraps(test_func)
+    def wrapper(self):
+        mock_chromadb = MagicMock()
+        modules = {"chromadb": mock_chromadb, "chromadb.config": MagicMock()}
+        with patch.dict(sys.modules, modules):
+            return test_func(self, mock_chromadb)
+
+    # pytest must not treat the injected mock as a fixture request.
+    signature = inspect.signature(test_func)
+    wrapper.__signature__ = signature.replace(parameters=list(signature.parameters.values())[:-1])
+    return wrapper
+
+
+
 class TestCollectionManager:
     """Tests for CollectionManager."""
     
-    @patch('vector_db.collection_manager.chromadb')
+    @patch_chromadb
     def test_initialization(self, mock_chromadb):
         """Test collection manager initialization."""
         from vector_db.collection_manager import CollectionManager
@@ -717,7 +744,7 @@ class TestCollectionManager:
         
         assert manager.collection_name == 'test_collection'
     
-    @patch('vector_db.collection_manager.chromadb')
+    @patch_chromadb
     def test_get_or_create_collection(self, mock_chromadb):
         """Test collection creation."""
         from vector_db.collection_manager import CollectionManager
@@ -742,7 +769,7 @@ class TestCollectionManager:
 class TestIndexBuilder:
     """Tests for IndexBuilder."""
     
-    @patch('vector_db.collection_manager.chromadb')
+    @patch_chromadb
     def test_initialization(self, mock_chromadb):
         """Test index builder initialization."""
         from vector_db.index_builder import IndexBuilder
@@ -769,7 +796,7 @@ class TestIndexBuilder:
 class TestVectorRetriever:
     """Tests for VectorRetriever."""
     
-    @patch('vector_db.collection_manager.chromadb')
+    @patch_chromadb
     def test_initialization(self, mock_chromadb):
         """Test retriever initialization."""
         from vector_db.retriever import VectorRetriever
@@ -789,13 +816,13 @@ class TestVectorRetriever:
         collection_manager = CollectionManager(config)
         retriever = VectorRetriever(config, collection_manager)
         
-        assert retriever.top_k == 10
+        assert retriever.default_top_k == 10
 
 
 class TestHybridRetriever:
     """Tests for HybridRetriever."""
     
-    @patch('vector_db.collection_manager.chromadb')
+    @patch_chromadb
     def test_initialization(self, mock_chromadb):
         """Test hybrid retriever initialization."""
         from vector_db.hybrid_retriever import HybridRetriever
